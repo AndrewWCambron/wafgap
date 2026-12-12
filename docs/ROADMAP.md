@@ -14,7 +14,7 @@ Work **one milestone at a time**, in order. Each milestone ends with something d
 Goal: `pnpm --filter @wafgap/backend dev:poll -- --zone <id>` pulls real events into local Supabase.
 - [x] `packages/cloudflare`: `fetchZoneSettings`, `fetchFirewallEvents` (paged, windowed by `maxDuration`), typed with zod, retries with backoff on 429/5xx
 - [x] Verify field names via introspection, then update `queries.ts`
-- [ ] `services/backend`: db client (Kysely + `kysely-codegen` types from the local DB)
+- [x] `services/backend`: db client (Kysely + `kysely-codegen` types from the local DB)
 - [ ] `poll_project` job function (plain async function, runnable from a CLI script)
 - [x] Handle both `firewallCustom` and `firewallManaged` events (schema + classifier)
 - [x] Hostname scoping: `projects.hostnames`, filter the Cloudflare query by host, drop off-host events after fetching (`filterEventsByHostnames`; wire it into `poll_project` when that's built)

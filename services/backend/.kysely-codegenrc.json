@@ -1,0 +1,9 @@
+{
+  "dialect": "postgres",
+  "url": "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+  "includePattern": "public.*",
+  "outFile": "./src/db/generated.ts",
+  "camelCase": false,
+  "dateParser": "timestamp",
+  "typeMapping": { "int8": "number" }
+}
