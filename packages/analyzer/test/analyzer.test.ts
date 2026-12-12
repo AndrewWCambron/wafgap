@@ -39,6 +39,52 @@ test('classifyAttack maps Log4j managed rules (firewallManaged) to command_injec
   );
 });
 
+// Regression: real Cloudflare Managed Free Ruleset descriptions (Rulesets API on our zone, 2026-12-12)
+// that were classified 'other'.
+test('classifyAttack maps "Code Injection" managed rules to command_injection', () => {
+  for (const d of [
+    'Atlassian Confluence - Code Injection - CVE:CVE-2022-26134',
+    'Microsoft ASP.NET - Code Injection - CVE:CVE-2026-142748',
+    'Microsoft ASP.NET - Code Injection - CVE:CVE-2026-142748 - 2',
+    'Wordpress:Plugin:Gravity Forms - Code Injection',
+    'Wordpress:Plugin:Mailport - Code Injection - CVE:CVE-2014-4725',
+    'Wordpress:Plugin:Revolution Slider - Code Injection - CVE:CVE-2014-9735',
+    'Wordpress:Plugin:W3 Total Cache, Wordpress:Plugin:WP Super Cache - Code Injection - CVE:CVE-2013-2010',
+    'Wordpress - Code Injection, File Inclusion - CVE:CVE-2019-8943, CVE:CVE-2019-8942',
+  ]) {
+    assert.equal(classifyAttack({ ruleDescription: d, path: '/' }), 'command_injection', d);
+  }
+});
+
+test('classifyAttack maps "Broken Access Control" and "Privilege Escalation" managed rules to auth_bypass', () => {
+  for (const d of [
+    'Wordpress - Broken Access Control',
+    'Wordpress - Broken Access Control - CVE:CVE-2018-12895',
+    'Wordpress - Broken Access Control - Update Script',
+    'Atlassian Confluence - Privilege Escalation - CVE:CVE-2023-22515',
+  ]) {
+    assert.equal(classifyAttack({ ruleDescription: d, path: '/' }), 'auth_bypass', d);
+  }
+  // A more specific class named in the same description still wins (first rule wins).
+  assert.equal(
+    classifyAttack({ ruleDescription: 'Wordpress - Broken Access Control, File Inclusion', path: '/' }),
+    'file_inclusion',
+  );
+});
+
+test('classifyAttack leaves real managed rules with no matching class as other', () => {
+  for (const d of [
+    'Microsoft HTTP.sys - Information Disclosure - CVE:CVE-2026-145705',
+    'React - Leaking Server Functions - CVE:CVE-2025-55183',
+    'Ruby - Heap Overflow - CVE:CVE-2026-132825',
+    'Ruby - Regexp Compiled Program Size - GHSA-3p8q-wmhx-vm2w',
+    'Anomaly - Embedded Application Request',
+    'Validate Headers',
+  ]) {
+    assert.equal(classifyAttack({ ruleDescription: d, path: '/' }), 'other', d);
+  }
+});
+
 test('classifyAttack falls back to request content', () => {
   assert.equal(classifyAttack({ path: '/api/search', query: "?q=1'%20OR%201=1--" }), 'sqli');
   assert.equal(classifyAttack({ path: '/greet', query: '?name=%3Cscript%3Ealert(1)%3C/script%3E' }), 'xss');
