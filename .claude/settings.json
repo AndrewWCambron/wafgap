@@ -1,0 +1,33 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pnpm install)",
+      "Bash(pnpm typecheck)",
+      "Bash(pnpm test)",
+      "Bash(pnpm lint)",
+      "Bash(pnpm --filter:*)",
+      "Bash(pnpm db:reset)",
+      "Bash(pnpm db:new:*)",
+      "Bash(git status)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(cdk synth:*)",
+      "Bash(cdk diff:*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.local)",
+      "Read(./.env.production)",
+      "Read(./**/.env)",
+      "Read(./**/.env.local)",
+      "Read(./**/*.pem)",
+      "Bash(supabase db push:*)",
+      "Bash(supabase link:*)",
+      "Bash(cdk deploy:*)",
+      "Bash(cdk destroy:*)",
+      "Bash(git push:*)",
+      "Bash(vercel:*)",
+      "Bash(aws secretsmanager get-secret-value:*)"
+    ]
+  }
+}

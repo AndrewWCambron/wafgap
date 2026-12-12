@@ -1,0 +1,23 @@
+node_modules/
+dist/
+.next/
+.vercel/
+cdk.out/
+coverage/
+*.tsbuildinfo
+
+# secrets
+.env
+.env.*
+!.env.example
+*.pem
+
+# supabase local
+supabase/.branches/
+supabase/.temp/
+
+# misc
+.DS_Store
+*.log
+.claude/settings.local.json
+*:Zone.Identifier

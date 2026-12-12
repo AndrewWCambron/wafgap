@@ -1,0 +1,42 @@
+# services/backend
+
+Runs on **AWS Lambda** (DECISIONS #13). One package, shared code, three kinds of entrypoint:
+- `src/api/lambda.ts`: Fastify app wrapped with `@fastify/aws-lambda`, behind an API Gateway HTTP API
+- `src/api/local.ts`: the same Fastify app with `app.listen()` for local development (port 4000)
+- `src/worker/lambda.ts`: SQS-triggered handler that dispatches jobs: `tick`, `poll_project`, `analyze_finding`, `notify`, `prune`
+- `src/cli/*.ts`: local dev scripts that call the same job functions directly (M1/M2), no SQS needed
+
+The Fastify app is built in `src/api/app.ts` (`buildApp(deps)`) and knows nothing about Lambda. Keep it that way, so moving to a container later is a one-file change.
+
+Suggested layout (create as needed, don't scaffold empty folders):
+```
+src/
+  config.ts           zod-parsed env; throw at init if invalid
+  deps.ts             builds { db, cf, gh, llm, cipher, now } once per Lambda instance (module scope)
+  db/                 kysely instance, generated types, repositories (snake ↔ camel mapping here)
+  auth/               Clerk JWT verification → { userId }; requireProject()
+  crypto/             TokenCipher interface: KmsTokenCipher (prod), DevTokenCipher (local, refuses NODE_ENV=production)
+  github/             App JWT, installation tokens, getFileAtRef, issues
+  cloudflare/         client using @wafgap/cloudflare (fetch, pagination, retries)
+  llm/                provider client implementing analyzer's interface
+  jobs/               pollProject.ts, analyzeFinding.ts, notify.ts, prune.ts, tick.ts
+  api/                app.ts, lambda.ts, local.ts, routes/ (one file per resource)
+  worker/             lambda.ts: parse each SQS record with zod, dispatch, return partial batch failures
+```
+
+Lambda rules:
+- **Initialize expensive things at module scope, not inside the handler:** config, secrets, DB pool, SDK clients. Warm invocations reuse them.
+- **DB pool: `max: 1` per Lambda instance**, the Supabase **transaction pooler** URL, prepared statements disabled. Concurrency × 1 = max connections, so reserved concurrency bounds DB load.
+- **Worker returns partial batch failures** (`{ batchItemFailures: [{ itemIdentifier }] }`) so one bad message doesn't retry the whole batch. The SQS event source has `ReportBatchItemFailures` enabled.
+- **Every job finishes well inside the function timeout** (worker: 5 min). If a poll might exceed it (a huge backlog), process one time window, save the cursor and enqueue a follow-up `poll_project`. Never loop until done.
+- **GitHub webhook HMAC is computed over the raw body bytes.** API Gateway may base64-encode the body (`isBase64Encoded`). Make sure Fastify gets the raw buffer (`addContentTypeParser` with `parseAs: 'buffer'` on the webhook route), then verify before parsing JSON.
+- No local filesystem state between invocations. Only `/tmp` is writable, and it isn't shared.
+
+General rules:
+- Job functions are idempotent: safe to run twice with the same input (SQS is at-least-once).
+- Job functions take dependencies as arguments (`{ db, cf, gh, llm, cipher, now }`) so tests can inject fakes.
+- Use `requireProject(userId, projectId)` in every project-scoped route. Add a two-user isolation test for every new route.
+- The logger (pino) has `redact` configured for: `req.headers.authorization`, `*.cfApiToken`, `*.token`, `*.secret`, `*.privateKey`, `*.cookie`.
+- Never put a Cloudflare token or GitHub installation token in a job payload. Payloads carry ids only.
+- The daily LLM caps are checked in `analyzeFinding` before calling the LLM. Record token usage on the `scans` row.
+- Bundling: CDK's `NodejsFunction` bundles each handler with esbuild. Don't commit `dist/`. Run TS with `tsx` in development.

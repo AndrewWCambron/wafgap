@@ -1,0 +1,23 @@
+{
+  "name": "wafgap",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r --parallel typecheck",
+    "test": "pnpm -r test",
+    "lint": "pnpm -r --if-present lint",
+    "db:start": "supabase start",
+    "db:reset": "supabase db reset",
+    "db:new": "supabase migration new"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "supabase": "^3.5.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  }
+}

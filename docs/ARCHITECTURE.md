@@ -1,0 +1,128 @@
+# Architecture
+
+> Working name: **WAFGap**. Rename freely.
+
+## What the product does
+
+WAFGap answers one question for a team that runs its app behind Cloudflare:
+
+> **Which of my endpoints are only safe because the WAF is in front of them?**
+
+1. Poll the Cloudflare GraphQL Analytics API for WAF events the user's zone blocked.
+2. Group events into **findings**: one per (route, HTTP method, attack class). Deterministic code does this, not the LLM.
+3. For each new or changed finding, fetch the route handler's source from the user's GitHub repo and ask an LLM whether that code would handle the attack without the WAF.
+4. Store a verdict: `likely_exposed`, `likely_handled`, `unclear` or `not_applicable`. Then notify the user with a GitHub Issue (default), a Slack webhook (optional) and a weekly digest.
+
+v1 is **static analysis only** (the LLM reads code). v2 adds **dynamic replay** against a staging URL the user provides. See `ROADMAP.md`.
+
+## System diagram
+
+```
+            ┌──────────────────────┐
+ Browser ──▶│ Next.js on Vercel    │  Clerk (auth UI + session JWT)
+            │ apps/web             │
+            └─────────┬────────────┘
+                      │ HTTPS + Clerk JWT
+                      ▼
+            ┌──────────────────────┐
+            │ API Gateway HTTP API │  (throttling, CORS)
+            └─────────┬────────────┘
+                      ▼
+            ┌──────────────────────┐      ┌───────────────────────────┐
+            │ API Lambda (Fastify) │─────▶│ Supabase Postgres         │
+            │ services/backend     │      │ (transaction pooler,      │
+            └─────────┬────────────┘      │  server-only)             │
+                      │ enqueue scans     └───────────────────────────┘
+                      ▼                                ▲
+ EventBridge ──tick──▶ SQS queue ──▶ Worker Lambda ────┘
+ Scheduler            (+ DLQ)        (reserved concurrency 5)
+ (15 min / daily)                     │  │  │
+                                      │  │  └──▶ LLM API (verdicts)
+                                      │  └─────▶ GitHub App API (read code, open issues)
+                                      └────────▶ Cloudflare GraphQL API (firewall events)
+
+ No VPC and no NAT: Lambdas reach the internet directly.
+ AWS KMS: encrypts/decrypts Cloudflare API tokens (envelope encryption).
+ AWS Secrets Manager: DB URL, GitHub App private key, LLM key, Clerk secret (read once per Lambda instance).
+```
+
+## Components
+
+| Component | Where | Responsibility |
+|---|---|---|
+| `apps/web` | Vercel | Dashboard, onboarding (connect Cloudflare + install GitHub App), findings list. **Never touches the database or secrets directly.** Calls the API with the Clerk session token. |
+| `services/backend` (api) | AWS Lambda + API Gateway HTTP API | REST API (Fastify via `@fastify/aws-lambda`). Verifies Clerk JWTs, enforces project ownership, encrypts tokens via KMS, enqueues scans. |
+| `services/backend` (worker) | AWS Lambda, SQS-triggered | Processes SQS jobs: `tick`, `poll_project`, `analyze_finding`, `notify`, `prune`. Reserved concurrency 5 bounds DB connections and LLM spend rate. |
+| `packages/cloudflare` | library | GraphQL queries, pagination, response schemas. |
+| `packages/analyzer` | library | Attack classification, route matching, sanitization, LLM prompt building, verdict validation. Pure functions where possible. |
+| `packages/shared` | library | Zod schemas and types shared by web and backend (API contracts, verdict schema). |
+| `supabase/migrations` | SQL | **Source of truth** for the database schema. |
+| `infra` | AWS CDK (TypeScript) | Lambdas, HTTP API, SQS + DLQ, EventBridge Scheduler, KMS key, Secrets, IAM, budget alarm. |
+
+## Job flow
+
+```
+tick (every 15 min, from EventBridge)
+  └─ for each project where poll_enabled and last_polled_at is old enough:
+       enqueue poll_project(project_id)
+
+poll_project(project_id)
+  1. Decrypt the CF token (KMS). Read zone settings (maxDuration, maxPageSize, notOlderThan).
+  2. Page through firewallEventsAdaptive from the cursor (last_event_at) to now,
+     within maxDuration-sized windows. Stop after a time budget (~3 min, well under the
+     5 min Lambda timeout): save the cursor and enqueue another poll_project to continue.
+  3. Insert events (ON CONFLICT DO NOTHING on project_id, ray_id, match_index).
+  4. Classify each event's attack class (deterministic) and match its path to a route
+     pattern (deterministic). Unmatched paths are counted but not analyzed.
+  5. Upsert findings. Bump event_count and last_seen.
+  6. Enqueue analyze_finding for findings that are new, or whose handler file
+     changed (new commit SHA), and that are under the daily analysis cap.
+
+analyze_finding(finding_id)
+  1. Fetch the handler source at HEAD of the default branch (GitHub App installation token).
+  2. Build the prompt (sanitized sample events + numbered code). Call the LLM with a forced
+     tool call that returns the verdict JSON.
+  3. Validate the verdict (zod + evidence-line checks). On failure: verdict = 'unclear'.
+  4. Save the verdict, model, prompt_version and commit SHA. Enqueue notify if the verdict
+     is likely_exposed and changed.
+
+notify(finding_id)
+  Create or update ONE GitHub Issue per finding (a hidden marker comment in the body
+  prevents duplicates). Optionally post to the Slack webhook.
+
+prune (daily)
+  Delete attack_events older than 30 days. Findings are kept.
+```
+
+## Key design rules
+
+- **Findings, not events, drive LLM calls.** Attackers control event volume. If analysis ran per event, anyone could run up our LLM bill. One finding yields one analysis, re-run only when the code changes, with a per-project daily cap.
+- **Deterministic code does the gating; the LLM only judges.** Route matching and attack classification never depend on LLM output. An LLM verdict can never hide an event: raw counts are always shown.
+- **Attack data is untrusted input to the LLM.** See `THREAT_MODEL.md`.
+- **No client IPs are stored.** We don't request `clientIP` from Cloudflare at all.
+- **Request bodies are usually unavailable.** WAF payload logging is Enterprise-only and encrypted. v1 works from metadata: path, query, method, rule description and source. Treat any payload as a bonus.
+
+## Pagination (our API)
+
+Cursor-based on `(occurred_at DESC, id DESC)` for events and `(last_seen DESC, id DESC)` for findings. The cursor is an opaque base64url JSON. Never use OFFSET.
+
+## API surface (v1)
+
+```
+GET    /health
+GET    /me
+POST   /projects                         { name, cfZoneId, cfApiToken, githubRepo }
+GET    /projects
+GET    /projects/:id
+PATCH  /projects/:id                     { name?, pollEnabled?, slackWebhookUrl? }
+DELETE /projects/:id                     deletes the encrypted token, events and findings
+POST   /projects/:id/scans               manual scan (rate limited: 1 per 10 min)
+GET    /projects/:id/scans?cursor&limit
+GET    /projects/:id/events?cursor&limit&path&attackClass&since&until
+GET    /projects/:id/findings?cursor&limit&verdict&status&path
+PATCH  /projects/:id/findings/:fid       { status: 'open'|'fixed'|'false_positive'|'ignored' }
+POST   /github/webhook                   GitHub App webhook (installation events), HMAC verified
+GET    /github/setup                     GitHub App post-install redirect; links installation to user
+```
+
+Every `/projects/:id/**` handler must check that the project belongs to the authenticated user. Return 404, not 403, for other users' projects.
