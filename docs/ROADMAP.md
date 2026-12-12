@@ -31,7 +31,7 @@ Goal: a CLI that analyzes one finding against a local checkout of the demo targe
 
 ## M2.5 — Dependency exposure findings
 See ARCHITECTURE → Finding types.
-- [ ] Extract CVE IDs from managed-rule descriptions (deterministic)
+- [x] Extract CVE IDs from managed-rule descriptions (deterministic)
 - [ ] Query OSV.dev for affected packages and version ranges
 - [ ] Parse `package-lock.json`, `pnpm-lock.yaml` and `yarn.lock` from the repo
 - [ ] Findings schema for this type (design it then; don't change the schema before this milestone)

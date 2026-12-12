@@ -10,6 +10,7 @@ Files:
 - `llm.ts`: the `LlmClient` provider interface (`analyze(BuiltPrompt)` → `verdict` | `refusal` | `incomplete`, plus model and token usage).
 - `llm-anthropic.ts`: `createAnthropicLlm(client)`, takes an injected SDK client. Claude Opus 5.5, effort `high`, structured outputs from `LlmVerdictSchema`, server-side refusal fallback. Never sends `tools`.
 - `validate.ts`: `acceptAnalysis` (the only entry point for LLM results: refusal / incomplete / verdict → stored verdict) and `validateVerdict`, which never throws and downgrades to `unclear` on any doubt, including suspected injection with a `likely_handled`/`not_applicable` verdict.
+- `cve.ts`: `extractCves(description)` → `{ id, via: 'explicit' | 'alias' }[]` (M2.5). Explicit `CVE:CVE-…`/`CVE-…` IDs win; `CVE_ALIASES` maps managed-rule names that name no CVE. **Add an alias only for a rule name actually seen in firewall events**, with a test.
 - `discovery/express.ts`: `discoverExpressRoutes(files)` → `{ routes, warnings }`. @babel/parser, parse only (never executes repo code); tracks express()/Router() bindings, follows `use()` mounts across CJS/ESM files; falls back to `app`/`router`/`*Router` receivers with an `untracked_receiver` warning.
 - `discovery/paths.ts`: Express 4/5 path syntax → `matchRoute` patterns (`*splat` → `*`, `{/:id}` and `:id?` expand to both variants, regex paths rejected).
 

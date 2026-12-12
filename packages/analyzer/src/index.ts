@@ -7,3 +7,4 @@ export * from './discovery/express.js';
 export * from './discovery/paths.js';
 export * from './llm.js';
 export * from './llm-anthropic.js';
+export * from './cve.js';
