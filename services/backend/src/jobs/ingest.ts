@@ -26,7 +26,8 @@ export interface FindingKey {
 export const findingKeyString = (k: FindingKey) => `${k.method} ${k.routePattern} ${k.attackClass}`;
 
 export interface PreparedEvent {
-  rayId: string;
+  /** The provider's request id (Cloudflare: Ray ID). */
+  requestId: string;
   matchIndex: number;
   occurredAt: Date;
   action: string;

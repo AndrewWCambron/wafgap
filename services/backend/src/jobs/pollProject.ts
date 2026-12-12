@@ -90,8 +90,8 @@ export async function pollProject(
         const inserted = await insertEvents(trx, project.id, prepared);
 
         // Count only rows actually inserted: re-fetched or replayed events change nothing.
-        const byKey = new Map(prepared.map((e) => [`${e.rayId}:${e.matchIndex}`, e]));
-        const fresh = inserted.map((r) => ({ id: r.id, event: byKey.get(`${r.rayId}:${r.matchIndex}`)! }));
+        const byKey = new Map(prepared.map((e) => [`${e.requestId}:${e.matchIndex}`, e]));
+        const fresh = inserted.map((r) => ({ id: r.id, event: byKey.get(`${r.requestId}:${r.matchIndex}`)! }));
         const aggregates = aggregateFindings(fresh.map((f) => f.event));
         const findingIds = await upsertFindings(trx, project.id, [...aggregates.values()], deps.maxFindings);
 

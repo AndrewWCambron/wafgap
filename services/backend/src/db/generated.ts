@@ -39,7 +39,7 @@ export interface AttackEvents {
   project_id: string;
   query: string | null;
   raw: Generated<Json>;
-  ray_id: string;
+  request_id: string;
   rule_description: string | null;
   rule_id: string | null;
   source: string;
@@ -108,10 +108,10 @@ export interface GithubInstallations {
 }
 
 export interface Projects {
-  cf_token_ciphertext: Buffer;
-  cf_token_key_id: string;
   cf_zone_id: string;
   created_at: Generated<Timestamp>;
+  credential_ciphertext: Buffer;
+  credential_key_id: string;
   framework: Generated<string>;
   github_default_branch: Generated<string>;
   github_installation_id: number;
@@ -122,6 +122,7 @@ export interface Projects {
   last_polled_at: Timestamp | null;
   name: string;
   poll_enabled: Generated<boolean>;
+  provider: string;
   slack_webhook_url: string | null;
   updated_at: Generated<Timestamp>;
   user_id: string;

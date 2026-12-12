@@ -1,10 +1,12 @@
 import type { Database } from './client.js';
 
-/** A project as jobs see it. Deliberately excludes the token ciphertext. */
+/** A project as jobs see it. Deliberately excludes the credential ciphertext. */
 export interface Project {
   id: string;
   userId: string;
   name: string;
+  /** Which WAF the project reads from. Only 'cloudflare' so far (DECISIONS #29). */
+  provider: 'cloudflare';
   cfZoneId: string;
   hostnames: string[];
   githubRepo: string;
@@ -23,7 +25,7 @@ export async function getProjectForJob(db: Database, id: string): Promise<Projec
   const row = await db
     .selectFrom('projects')
     .select([
-      'id', 'user_id', 'name', 'cf_zone_id', 'hostnames', 'github_repo', 'github_installation_id',
+      'id', 'user_id', 'name', 'provider', 'cf_zone_id', 'hostnames', 'github_repo', 'github_installation_id',
       'framework', 'poll_enabled', 'last_polled_at', 'last_event_at',
     ])
     .where('id', '=', id)
@@ -33,6 +35,7 @@ export async function getProjectForJob(db: Database, id: string): Promise<Projec
     id: row.id,
     userId: row.user_id,
     name: row.name,
+    provider: row.provider as Project['provider'],
     cfZoneId: row.cf_zone_id,
     hostnames: row.hostnames,
     githubRepo: row.github_repo,

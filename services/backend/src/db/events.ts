@@ -6,7 +6,7 @@ const CHUNK = 1000;
 
 export interface InsertedEvent {
   id: number;
-  rayId: string;
+  requestId: string;
   matchIndex: number;
 }
 
@@ -26,7 +26,7 @@ export async function insertEvents(
       .values(
         events.slice(i, i + CHUNK).map((e) => ({
           project_id: projectId,
-          ray_id: e.rayId,
+          request_id: e.requestId,
           match_index: e.matchIndex,
           occurred_at: e.occurredAt,
           action: e.action,
@@ -44,10 +44,10 @@ export async function insertEvents(
           raw: JSON.stringify(e.raw),
         })),
       )
-      .onConflict((oc) => oc.columns(['project_id', 'ray_id', 'match_index']).doNothing())
-      .returning(['id', 'ray_id', 'match_index'])
+      .onConflict((oc) => oc.columns(['project_id', 'request_id', 'match_index']).doNothing())
+      .returning(['id', 'request_id', 'match_index'])
       .execute();
-    for (const r of rows) inserted.push({ id: r.id, rayId: r.ray_id, matchIndex: r.match_index });
+    for (const r of rows) inserted.push({ id: r.id, requestId: r.request_id, matchIndex: r.match_index });
   }
   return inserted;
 }

@@ -74,4 +74,4 @@ If a task seems to require breaking one of these, stop and ask.
 - Some firewall event field names in `packages/cloudflare/src/queries.ts` are unverified. Confirm them via introspection before relying on them.
 - Request bodies are not in firewall events (payload logging is Enterprise-only). Design for metadata only.
 - Supabase's auto-generated Data API must stay disabled; the backend connects with the pooler URL (transaction mode). Don't use prepared statements with the transaction pooler.
-- One request can match several WAF rules: dedupe on `(project_id, ray_id, match_index)`.
+- One request can match several WAF rules: dedupe on `(project_id, request_id, match_index)` (`request_id` is Cloudflare's Ray ID).

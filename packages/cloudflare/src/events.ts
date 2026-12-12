@@ -75,7 +75,7 @@ const MAX_UA = 512;
 /** Truncate and normalize a node before storage or LLM use. Never adds data; only trims. */
 export function sanitizeEvent(node: FirewallEventNode) {
   return {
-    rayId: node.rayName,
+    requestId: node.rayName,
     matchIndex: node.matchIndex ?? 0,
     occurredAt: new Date(node.datetime),
     action: node.action,
