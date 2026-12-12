@@ -103,7 +103,7 @@ poll_project(project_id)
   4. Classify each event's attack class (deterministic) and match its path to a route
      pattern (deterministic). Unmatched paths are stored (matched_route = null) with no
      finding: counted but not analyzed.
-  5. ONE TRANSACTION PER PAGE: insert events (ON CONFLICT DO NOTHING on project_id, ray_id,
+  5. ONE TRANSACTION PER PAGE: insert events (ON CONFLICT DO NOTHING on project_id, request_id,
      match_index) RETURNING the rows actually inserted; aggregate only those into findings
      (event_count += n, first_seen = least, last_seen = greatest); link events to findings;
      advance last_event_at (greatest). Re-fetched boundary rows and replayed jobs change
@@ -149,7 +149,7 @@ Cursor-based on `(occurred_at DESC, id DESC)` for events and `(last_seen DESC, i
 ```
 GET    /health
 GET    /me
-POST   /projects                         { name, cfZoneId, cfApiToken, githubRepo, hostnames }
+POST   /projects                         { name, githubRepo, hostnames, provider: 'cloudflare', cloudflare: { zoneId, apiToken } }
 GET    /projects
 GET    /projects/:id
 PATCH  /projects/:id                     { name?, pollEnabled?, slackWebhookUrl? }
@@ -162,6 +162,8 @@ PATCH  /projects/:id/findings/:fid       { status: 'open'|'fixed'|'false_positiv
 POST   /github/webhook                   GitHub App webhook (installation events), HMAC verified
 GET    /github/setup                     GitHub App post-install redirect; links installation to user
 ```
+
+`provider` + a provider-specific object: the body is a discriminated union on `provider` (only `cloudflare` today), so another WAF can be added without breaking clients (DECISIONS #29). In the DB, `projects.provider`, `credential_ciphertext`/`credential_key_id` and `attack_events.request_id` are provider-neutral; `cf_zone_id` stays Cloudflare-specific.
 
 `hostnames`: 1–20 hostnames of the zone that belong to this repo (e.g. `["demo.wafgap.com"]`). The API lowercases them and rejects schemes, paths, ports and wildcards; the DB enforces the same with CHECK constraints.
 

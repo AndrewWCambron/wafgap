@@ -43,9 +43,10 @@ export async function ensureDevProject(
       .values({
         user_id: user.id,
         name: 'dev',
+        provider: 'cloudflare',
         cf_zone_id: params.zoneId,
-        cf_token_ciphertext: Buffer.alloc(0),
-        cf_token_key_id: DEV_TOKEN_KEY_ID,
+        credential_ciphertext: Buffer.alloc(0),
+        credential_key_id: DEV_TOKEN_KEY_ID,
         github_installation_id: DEV_INSTALLATION_ID,
         github_repo: DEV_REPO,
         hostnames: params.hostnames,

@@ -133,8 +133,9 @@ async function createProject(hostnames = ['test.wafgap.com']): Promise<string> {
       user_id: user.id,
       name: 'poll test',
       cf_zone_id: ZONE,
-      cf_token_ciphertext: Buffer.from('not-a-real-ciphertext'),
-      cf_token_key_id: 'test',
+      provider: 'cloudflare',
+      credential_ciphertext: Buffer.from('not-a-real-ciphertext'),
+      credential_key_id: 'test',
       github_installation_id: installationId,
       github_repo: `me/repo-${randomUUID().slice(0, 8)}`,
       hostnames,
@@ -147,9 +148,9 @@ async function createProject(hostnames = ['test.wafgap.com']): Promise<string> {
 async function state(projectId: string) {
   const events = await db
     .selectFrom('attack_events')
-    .select(['ray_id', 'match_index', 'finding_id', 'matched_route', 'host'])
+    .select(['request_id', 'match_index', 'finding_id', 'matched_route', 'host'])
     .where('project_id', '=', projectId)
-    .orderBy('ray_id')
+    .orderBy('request_id')
     .orderBy('match_index')
     .execute();
   const findings = await db
@@ -201,10 +202,10 @@ test('polls events into findings, linking matched events and saving the cursor',
   assert.equal(sqli.first_seen.toISOString(), '2026-12-12T10:00:01.000Z');
   assert.equal(sqli.last_seen.toISOString(), '2026-12-12T10:00:05.000Z');
 
-  const unmatched = s.events.find((e) => e.ray_id === 'e')!;
+  const unmatched = s.events.find((e) => e.request_id === 'e')!;
   assert.equal(unmatched.matched_route, null);
   assert.equal(unmatched.finding_id, null);
-  assert.ok(s.events.filter((e) => e.ray_id !== 'e').every((e) => e.finding_id));
+  assert.ok(s.events.filter((e) => e.request_id !== 'e').every((e) => e.finding_id));
 
   // until = now - 5 min ingest lag
   assert.equal(s.project.last_event_at!.toISOString(), '2026-12-12T11:55:00.000Z');
@@ -239,7 +240,7 @@ test('one request matching two rules is two events', async () => {
     { t: '10:00:01', ray: 'multi', match: 1, desc: 'XSS - test rule' },
   ])));
   const s = await state(id);
-  assert.deepEqual(s.events.map((e) => [e.ray_id, e.match_index]), [['multi', 0], ['multi', 1]]);
+  assert.deepEqual(s.events.map((e) => [e.request_id, e.match_index]), [['multi', 0], ['multi', 1]]);
   assert.deepEqual(s.findings.map((f) => [f.attack_class, f.event_count]), [['sqli', 1], ['xss', 1]]);
 });
 
@@ -297,8 +298,8 @@ test('SECURITY: two projects on one zone only get their own hostnames', async ()
   await pollProject(demoProject, deps(fakeCloudflare(mixed)));
 
   assert.equal(r.droppedOffHost, 2);
-  assert.deepEqual((await state(testProject)).events.map((e) => e.ray_id), ['on-test']);
-  assert.deepEqual((await state(demoProject)).events.map((e) => e.ray_id), ['on-demo']);
+  assert.deepEqual((await state(testProject)).events.map((e) => e.request_id), ['on-test']);
+  assert.deepEqual((await state(demoProject)).events.map((e) => e.request_id), ['on-demo']);
 });
 
 test('SECURITY: the Cloudflare token never reaches the database', async () => {
@@ -423,4 +424,14 @@ test('SCHEMA: dependency_findings constraints and lockdown', async () => {
            has_table_privilege('authenticated', 'public.dependency_findings', 'select') as auth
     from pg_class c where c.oid = 'public.dependency_findings'::regclass`.execute(db);
   assert.deepEqual(rows[0], { rls: true, anon: false, auth: false });
+});
+
+test('SCHEMA: projects.provider is required and only cloudflare for now', async () => {
+  const id = await createProject();
+  const { provider } = await db.selectFrom('projects').select('provider').where('id', '=', id).executeTakeFirstOrThrow();
+  assert.equal(provider, 'cloudflare');
+  await assert.rejects(db.updateTable('projects').set({ provider: 'aws_waf' }).where('id', '=', id).execute(), /projects_provider_check/);
+  const { rows } = await sql<{ column_default: string | null }>`
+    select column_default from information_schema.columns where table_name = 'projects' and column_name = 'provider'`.execute(db);
+  assert.equal(rows[0]!.column_default, null, 'every insert must name the provider');
 });

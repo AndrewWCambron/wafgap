@@ -50,7 +50,7 @@ export const ZONE_SETTINGS_QUERY = /* GraphQL */ `
  * Pagination strategy (the API has no opaque cursors):
  *   - Order by datetime_ASC, limit = maxPageSize.
  *   - Next page: datetime_geq = last row's datetime. Rows with an identical timestamp get
- *     re-fetched and dropped by the DB unique constraint (project_id, ray_id, match_index).
+ *     re-fetched and dropped by the DB unique constraint (project_id, request_id, match_index).
  *   - If a whole page shares one timestamp, the loop would never advance. In that case
  *     advance datetime_geq by 1 second and log a warning.
  *   - Each request's [datetime_geq, datetime_leq] window must be <= maxDuration seconds,

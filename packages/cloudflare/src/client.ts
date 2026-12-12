@@ -58,7 +58,7 @@ export interface FirewallEventsPage {
   /**
    * Resume point: everything before it has been yielded. Save it as projects.last_event_at and
    * pass it back as `since`. Events exactly at the cursor may be yielded again; the DB unique
-   * constraint (project_id, ray_id, match_index) drops them.
+   * constraint (project_id, request_id, match_index) drops them.
    */
   cursor: Date;
 }
