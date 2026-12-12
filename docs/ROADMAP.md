@@ -27,7 +27,7 @@ Goal: a CLI that analyzes one finding against a local checkout of the demo targe
 - [x] `packages/analyzer`: LLM client wrapper (provider interface + Anthropic implementation); verdict via structured outputs, no tools (DECISIONS #23)
 - [x] Verdict validation + evidence line checks + injection heuristic
 - [x] Build the demo target repo (see SETUP §6). The vulnerable route must come back `likely_exposed` and the safe routes `likely_handled`
-- [ ] An eval script: run against the demo repo's routes 5 times, report verdict stability
+- [x] An eval script: run against the demo repo's routes 5 times, report verdict stability (`eval:demo`; first run 40/40, all stable)
 
 ## M2.5 — Dependency exposure findings
 See ARCHITECTURE → Finding types.

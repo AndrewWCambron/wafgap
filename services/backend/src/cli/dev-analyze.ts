@@ -7,13 +7,18 @@
  * Reads LLM_API_KEY / LLM_MODEL from the repo-root .env at runtime (or the SDK's own credentials).
  * Prints the validated verdict, the model that answered and token usage. Never prints keys.
  */
-import { readFileSync, realpathSync } from 'node:fs';
-import { relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { AttackClassSchema } from '@wafgap/shared';
-import { acceptAnalysis, buildAnalysisPrompt, detectInjection, detectInjectionInCode } from '@wafgap/analyzer';
+import {
+  acceptAnalysis,
+  buildAnalysisPrompt,
+  detectInjection,
+  detectInjectionInCode,
+  type SourceFile,
+} from '@wafgap/analyzer';
 import { createLlm } from '../llm/anthropic.js';
+import { readRepoFile } from './read-repo.js';
 
 function fail(msg: string): never {
   console.error(msg);
@@ -46,13 +51,12 @@ try {
   // Optional: the SDK can also use ANTHROPIC_API_KEY or an `ant auth login` profile.
 }
 
-const root = realpathSync(values.repo);
-const files = values.file.map((f) => {
-  const abs = realpathSync(resolve(root, f));
-  const rel = relative(root, abs);
-  if (rel.startsWith('..') || rel.startsWith(sep)) fail(`File is outside the repo: ${f}`);
-  return { path: rel.split(sep).join('/'), content: readFileSync(abs, 'utf8') };
-});
+let files: SourceFile[];
+try {
+  files = await Promise.all(values.file.map((f) => readRepoFile(values.repo!, f)));
+} catch (err) {
+  fail((err as Error).message);
+}
 
 const sampleEvents = [
   {

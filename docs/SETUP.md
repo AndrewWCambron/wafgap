@@ -105,8 +105,8 @@ Create it at GitHub → Settings → Developer settings → GitHub Apps → New.
 ## 6. Demo target app **[M2]**
 You need traffic to analyze. The demo app lives in a separate private repo, `AndrewWCambron/wafgap-demo-target` (check it out next to this one):
 - [x] An Express app with routes that are deliberately vulnerable (string-concatenated SQL in `/api/search?q=`, reflected XSS in `/greet?name=`) and safe ones (parameterized SQL, allowlist, HTML escaping, path checks). Ground truth: `expected-verdicts.json` in that repo
-- [ ] Expose it at `demo.wafgap.com` with a **Cloudflare Tunnel** (steps in that repo's README). The app listens on `127.0.0.1` only. **Don't deploy it to Fly.io / Render / similar**: their public `*.fly.dev`-style origin address would let anyone attack the vulnerable routes without passing the WAF
-- [ ] Send yourself test attacks (e.g. `curl "https://demo.wafgap.com/api/search?q=1'%20OR%201=1--"`). The custom rules from §5 block them, and they show up as firewall events
+- [x] Expose it at `demo.wafgap.com` with a **Cloudflare Tunnel** (steps in that repo's README). The app listens on `127.0.0.1` only. **Don't deploy it to Fly.io / Render / similar**: their public `*.fly.dev`-style origin address would let anyone attack the vulnerable routes without passing the WAF
+- [x] Send yourself test attacks (e.g. `curl "https://demo.wafgap.com/api/search?q=1'%20OR%201=1--"`). The custom rules from §5 block them, and they show up as firewall events. Pull them in with `dev:poll -- --zone <id> --host demo.wafgap.com --repo <absolute path to wafgap-demo-target>` (the path must be absolute: pnpm runs the script from `services/backend`)
 - [ ] **Only attack your own domain.**
 
 ## 7. AWS **[M5]**
