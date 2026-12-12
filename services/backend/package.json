@@ -11,12 +11,14 @@
     "cf:introspect": "tsx src/cli/cf-introspect.ts",
     "dev:poll": "tsx src/cli/dev-poll.ts",
     "dev:analyze": "tsx src/cli/dev-analyze.ts",
-    "eval:demo": "tsx src/cli/eval-demo.ts"
+    "eval:demo": "tsx src/cli/eval-demo.ts",
+    "dev:osv": "tsx src/cli/dev-osv.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
     "@wafgap/analyzer": "workspace:*",
     "@wafgap/cloudflare": "workspace:*",
+    "@wafgap/osv": "workspace:*",
     "@wafgap/shared": "workspace:*",
     "kysely": "^0.29.9",
     "pg": "^8.23.1",
