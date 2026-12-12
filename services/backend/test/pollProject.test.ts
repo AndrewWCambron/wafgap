@@ -47,6 +47,8 @@ interface FakeEvent {
   path?: string;
   desc?: string;
   method?: string;
+  source?: string;
+  rule?: string;
 }
 
 function node(e: FakeEvent) {
@@ -55,8 +57,8 @@ function node(e: FakeEvent) {
     rayName: e.ray,
     matchIndex: e.match ?? 0,
     action: 'block',
-    source: 'firewallCustom',
-    ruleId: 'rule-1',
+    source: e.source ?? 'firewallCustom',
+    ruleId: e.rule ?? 'rule-1',
     description: e.desc ?? 'SQLi - test rule',
     clientRequestHTTPMethodName: e.method ?? 'GET',
     clientRequestHTTPHost: e.host ?? 'test.wafgap.com',
@@ -315,4 +317,110 @@ test('SECURITY: the Cloudflare token never reaches the database', async () => {
   assert.ok(text.length > 100);
   assert.ok(!text.includes(TOKEN), 'token found in the database');
   assert.match(text, /\[REDACTED\]/); // the echoed token was redacted, not dropped silently
+});
+
+// --- dependency findings (M2.5) -----------------------------------------------------------
+
+async function depState(projectId: string) {
+  return db
+    .selectFrom('dependency_findings')
+    .select(['vuln_id', 'rule_ids', 'event_count', 'first_seen', 'last_seen', 'check_note', 'exposure'])
+    .where('project_id', '=', projectId)
+    .orderBy('vuln_id')
+    .execute();
+}
+
+const MANAGED: FakeEvent[] = [
+  { t: '10:00:01', ray: 'm1', source: 'firewallManaged', rule: 'r-headers', desc: 'Log4j Headers', path: '/api/search' },
+  { t: '10:00:02', ray: 'm2', source: 'firewallManaged', rule: 'r-uri', desc: 'Log4j URI', path: '/x' },
+  { t: '10:00:03', ray: 'm3', source: 'firewallManaged', rule: 'r-react', desc: 'React - Remote Code Execution - CVE:CVE-2025-55182', path: '/' },
+  { t: '10:00:04', ray: 'm4', source: 'firewallCustom', rule: 'mine', desc: 'my rule for CVE-2024-1234', path: '/' },
+  { t: '10:00:05', ray: 'm5', source: 'firewallManaged', rule: 'r-headers', desc: 'Log4j Headers', path: '/api/search' },
+];
+
+test('dependency findings: one per CVE/GHSA, rules merged, custom rules ignored, replay-safe', async () => {
+  const id = await createProject();
+  const fetchFn = fakeCloudflare(MANAGED);
+  const r = await pollProject(id, deps(fetchFn));
+  assert.equal(r.dependencyFindingsTouched, 3);
+  const first = await depState(id);
+  assert.deepEqual(
+    first.map((f) => [f.vuln_id, f.rule_ids, f.event_count, f.exposure]),
+    [
+      ['CVE-2021-44228', ['r-headers', 'r-uri'], 3, null],
+      ['CVE-2021-45046', ['r-headers', 'r-uri'], 3, null],
+      ['CVE-2025-55182', ['r-react'], 1, null],
+    ],
+  );
+  assert.equal(first[0]!.first_seen.toISOString(), '2026-12-12T10:00:01.000Z');
+  assert.equal(first[0]!.last_seen.toISOString(), '2026-12-12T10:00:05.000Z');
+
+  await db.updateTable('projects').set({ last_event_at: null }).where('id', '=', id).execute();
+  const again = await pollProject(id, deps(fetchFn));
+  assert.equal(again.dependencyFindingsTouched, 0);
+  assert.deepEqual(await depState(id), first);
+});
+
+test('dependency findings beyond the cap are stored but marked cap_reached', async () => {
+  const id = await createProject();
+  await pollProject(id, deps(fakeCloudflare(MANAGED), { maxFindings: 1 }));
+  const s = await depState(id);
+  assert.equal(s.length, 3, 'counts are never hidden');
+  assert.deepEqual(s.map((f) => f.check_note).filter((n) => n === 'cap_reached').length, 2);
+});
+
+test('dependency findings: check results are scoped by project and drive re-checks', async () => {
+  const { listDependencyFindingsToCheck, recordDependencyCheck } = await import('../src/db/dependencyFindings.js');
+  const a = await createProject();
+  const b = await createProject();
+  await pollProject(a, deps(fakeCloudflare(MANAGED.slice(2, 3))));
+  const [todo] = await listDependencyFindingsToCheck(db, a, { now: NOW, commitSha: 'c1' });
+  assert.equal(todo!.vulnId, 'CVE-2025-55182');
+
+  const check = {
+    exposure: 'exposed' as const,
+    exposures: [{ name: 'react-server-dom-webpack', installedVersion: '19.0.0', lockfile: 'pnpm-lock.yaml', locations: [], fixedIn: '19.0.1' }],
+    advisoryIds: ['CVE-2025-55182', 'GHSA-fv66-9v8q-g76r'],
+    summary: 'React Server Components are Vulnerable to RCE',
+    note: null,
+  };
+  // SECURITY: another project's id can't write this finding
+  assert.equal(await recordDependencyCheck(db, b, todo!.id, check, { now: NOW, commitSha: 'c1' }), false);
+  assert.equal(await recordDependencyCheck(db, a, todo!.id, check, { now: NOW, commitSha: 'c1' }), true);
+
+  const row = await db.selectFrom('dependency_findings').selectAll().where('id', '=', todo!.id).executeTakeFirstOrThrow();
+  assert.equal(row.exposure, 'exposed');
+  assert.deepEqual(row.exposures, check.exposures);
+  assert.deepEqual(row.advisory_ids, check.advisoryIds);
+
+  assert.deepEqual(await listDependencyFindingsToCheck(db, a, { now: NOW, commitSha: 'c1' }), [], 'fresh and same commit');
+  assert.equal((await listDependencyFindingsToCheck(db, a, { now: NOW, commitSha: 'c2' })).length, 1, 'new commit');
+  const later = new Date(NOW.getTime() + 25 * 3600 * 1000);
+  assert.equal((await listDependencyFindingsToCheck(db, a, { now: later, commitSha: 'c1' })).length, 1, 'stale OSV data');
+  assert.deepEqual(await listDependencyFindingsToCheck(db, b, { now: NOW, commitSha: 'c1' }), [], 'other project sees nothing');
+});
+
+test('SCHEMA: dependency_findings constraints and lockdown', async () => {
+  const id = await createProject();
+  const base = { project_id: id, first_seen: NOW, last_seen: NOW };
+  const bad: Array<Record<string, unknown>> = [
+    { vuln_id: 'cve-2021-44228' },
+    { vuln_id: 'CVE-2021-44228; drop table users' },
+    { vuln_id: 'GHSA-aaaa-bbbb-cccc' }, // 'a', 'b' are not in GitHub's alphabet
+    { vuln_id: 'CVE-2021-44228', exposure: 'maybe' },
+    { vuln_id: 'CVE-2021-44228', rule_ids: Array.from({ length: 51 }, (_, i) => `r${i}`) },
+    { vuln_id: 'CVE-2021-44228', status: 'whatever' },
+    { vuln_id: 'CVE-2021-44228', event_count: -1 },
+  ];
+  for (const row of bad) {
+    await assert.rejects(db.insertInto('dependency_findings').values({ ...base, ...row } as never).execute(), JSON.stringify(row).slice(0, 60));
+  }
+  await db.insertInto('dependency_findings').values({ ...base, vuln_id: 'GHSA-87fm-7w84-j2px' }).execute();
+
+  const { rows } = await sql<{ rls: boolean; anon: boolean; auth: boolean }>`
+    select c.relrowsecurity as rls,
+           has_table_privilege('anon', 'public.dependency_findings', 'select') as anon,
+           has_table_privilege('authenticated', 'public.dependency_findings', 'select') as auth
+    from pg_class c where c.oid = 'public.dependency_findings'::regclass`.execute(db);
+  assert.deepEqual(rows[0], { rls: true, anon: false, auth: false });
 });

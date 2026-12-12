@@ -181,3 +181,36 @@ test('findExposures: real GHSA-fv66 ranges pick the fix on the installed release
   assert.equal(fix('19.2.1'), 'not exposed');
   assert.equal(fix('18.3.1'), 'not exposed');
 });
+
+// --- summarizeDependencyCheck --------------------------------------------------------------
+
+test('summarizeDependencyCheck: all six exposure states', async () => {
+  const { summarizeDependencyCheck, MAX_STORED_EXPOSURES } = await import('../src/index.js');
+  const lock = parseLockfile('package-lock.json', fx('npm-v3.package-lock.json'));
+  const rr = { ecosystem: 'npm', name: 'react-router', ranges: [range({ introduced: '7.2.0' }, { fixed: '7.5.2' })], versions: [] };
+  const osv = (packages: AffectedPackageLike[], found = true) => ({ found, advisoryIds: ['CVE-2025-43864', 'GHSA-f46r-rw29-r322'], summary: 's', packages });
+
+  assert.deepEqual(summarizeDependencyCheck({ error: 'network' }, [lock]), {
+    exposure: 'error', exposures: [], advisoryIds: [], summary: null, note: 'osv:network',
+  });
+  assert.equal(summarizeDependencyCheck(osv([], false), [lock]).exposure, 'not_in_osv');
+  assert.equal(summarizeDependencyCheck(osv([{ ...rr, ecosystem: 'Maven' }]), [lock]).exposure, 'no_npm_packages');
+  const none = summarizeDependencyCheck(osv([rr]), [parseLockfile('package-lock.json', '{bad')]);
+  assert.equal(none.exposure, 'no_lockfile');
+  assert.match(none.note!, /not valid JSON/);
+  assert.equal(summarizeDependencyCheck(osv([rr]), []).exposure, 'no_lockfile');
+  const hit = summarizeDependencyCheck(osv([rr]), [lock]);
+  assert.equal(hit.exposure, 'exposed');
+  assert.deepEqual(hit.exposures.map((e) => [e.name, e.installedVersion, e.fixedIn]), [['react-router', '7.3.0', '7.5.2']]);
+  assert.deepEqual(hit.advisoryIds, ['CVE-2025-43864', 'GHSA-f46r-rw29-r322']);
+  assert.equal(summarizeDependencyCheck(osv([{ ...rr, ranges: [range({ introduced: '7.4.0' }, { fixed: '7.5.2' })] }]), [lock]).exposure, 'not_exposed');
+
+  // stored exposures are capped
+  const many = Array.from({ length: MAX_STORED_EXPOSURES + 5 }, (_, i) => ({ name: `p${i}`, version: '1.0.0', lockfile: 'x', locations: [] }));
+  const capped = summarizeDependencyCheck(
+    osv(many.map((m) => ({ ecosystem: 'npm', name: m.name, ranges: [range({ introduced: '0' })], versions: [] }))),
+    [{ kind: 'npm', packages: many, warnings: [] }],
+  );
+  assert.equal(capped.exposures.length, MAX_STORED_EXPOSURES);
+  assert.match(capped.note!, /5 more exposures/);
+});
