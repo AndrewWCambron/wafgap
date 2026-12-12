@@ -14,7 +14,8 @@
       "Bash(cdk synth:*)",
       "Bash(cdk diff:*)",
       "Bash(pnpm exec supabase migration list)",
-      "Bash(pnpm exec supabase status)"
+      "Bash(pnpm exec supabase status)",
+      "Bash(gh pr create:*)"
     ],
     "deny": [
       "Read(./.env)",
@@ -27,7 +28,17 @@
       "Bash(supabase link:*)",
       "Bash(cdk deploy:*)",
       "Bash(cdk destroy:*)",
-      "Bash(git push:*)",
+      "Bash(git push origin main:*)",
+      "Bash(git push origin HEAD:main:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push * --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push * -f:*)",
+      "Bash(git push --force-with-lease:*)",
+      "Bash(git push * --force-with-lease:*)",
+      "Bash(git push --delete:*)",
+      "Bash(git push * --delete:*)",
+      "Bash(gh pr merge:*)",
       "Bash(vercel:*)",
       "Bash(aws secretsmanager get-secret-value:*)",
       "Bash(npx supabase db push:*)",

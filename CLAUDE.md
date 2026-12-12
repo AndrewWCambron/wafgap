@@ -61,6 +61,7 @@ If a task seems to require breaking one of these, stop and ask.
 3. Write or update tests alongside the code. Security-relevant logic (auth scoping, validation, sanitization) always gets tests.
 4. Run `pnpm typecheck && pnpm test`.
 5. Tick the roadmap checkbox, and add a DECISIONS.md row if you chose between real alternatives.
+6. Work on a branch, never on `main`: `git switch main && git pull`, then `git switch -c <type>/<short-name>` before the first edit. When checks pass, commit, `git push -u origin <branch>`, and open a PR with `gh pr create` (end the body with the attribution line). The human reviews and merges on GitHub; never merge, force-push or push `main`.
 
 ## Ask first (don't just do it)
 - Schema changes (new migration), new dependencies, new AWS resources (cost), changes to the prompt or verdict schema (bump `PROMPT_VERSION`), anything touching auth or token encryption.
