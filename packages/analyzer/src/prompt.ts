@@ -70,13 +70,26 @@ function neutralize(s: string): string {
   return s.replace(/<(\/?)\s*untrusted_/gi, '<$1 untrusted-');
 }
 
-function numberLines(content: string): { text: string; lineCount: number } {
+function numberLines(content: string): { text: string; lineCount: number; blankLines: number[] } {
   const lines = content.split('\n').slice(0, MAX_FILE_LINES);
   const width = String(lines.length).length;
+  const blankLines: number[] = [];
+  lines.forEach((l, i) => {
+    if (l.trim() === '') blankLines.push(i + 1);
+  });
   return {
     text: lines.map((l, i) => `${String(i + 1).padStart(width, ' ')} | ${l}`).join('\n'),
     lineCount: lines.length,
+    blankLines,
   };
+}
+
+/** A file as sent to the model: the bounds evidence is checked against. */
+export interface ProvidedFile {
+  path: string;
+  lineCount: number;
+  /** 1-based numbers of whitespace-only lines; evidence citing only these is rejected. */
+  blankLines?: number[];
 }
 
 export interface BuiltPrompt {
@@ -85,7 +98,7 @@ export interface BuiltPrompt {
   nonce: string;
   promptVersion: string;
   /** What we sent, for evidence validation. */
-  providedFiles: Array<{ path: string; lineCount: number }>;
+  providedFiles: ProvidedFile[];
 }
 
 export function buildAnalysisPrompt(input: BuildPromptInput): BuiltPrompt {
@@ -104,8 +117,8 @@ export function buildAnalysisPrompt(input: BuildPromptInput): BuiltPrompt {
 
   const providedFiles: BuiltPrompt['providedFiles'] = [];
   const fileBlocks = input.files.slice(0, MAX_FILES).map((f) => {
-    const { text, lineCount } = numberLines(neutralize(f.content));
-    providedFiles.push({ path: f.path, lineCount });
+    const { text, lineCount, blankLines } = numberLines(neutralize(f.content));
+    providedFiles.push({ path: f.path, lineCount, blankLines });
     return `--- file: ${f.path} (${lineCount} lines shown) ---\n${text}`;
   });
 

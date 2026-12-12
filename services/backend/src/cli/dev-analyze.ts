@@ -12,7 +12,7 @@ import { relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { AttackClassSchema } from '@wafgap/shared';
-import { buildAnalysisPrompt, detectInjection, validateVerdict } from '@wafgap/analyzer';
+import { acceptAnalysis, buildAnalysisPrompt, detectInjection, detectInjectionInCode } from '@wafgap/analyzer';
 import { createLlm } from '../llm/anthropic.js';
 
 function fail(msg: string): never {
@@ -75,11 +75,9 @@ const prompt = buildAnalysisPrompt({
 
 const llm = createLlm({ apiKey: process.env.LLM_API_KEY || undefined, model: process.env.LLM_MODEL || undefined });
 const result = await llm.analyze(prompt);
-const heuristic = detectInjection(sampleEvents.flatMap((e) => [e.path, e.query, e.userAgent]));
-const out =
-  result.kind === 'verdict'
-    ? validateVerdict(result.raw, prompt.providedFiles, heuristic)
-    : { verdict: null, note: result.kind === 'refusal' ? `refused:${result.category ?? 'unknown'}` : result.reason };
+const heuristic =
+  detectInjection(sampleEvents.flatMap((e) => [e.path, e.query, e.userAgent])) || detectInjectionInCode(files);
+const out = acceptAnalysis(result, prompt, heuristic);
 console.log(
   JSON.stringify({ kind: result.kind, model: result.model, usage: result.usage, promptVersion: prompt.promptVersion, ...out }, null, 2),
 );

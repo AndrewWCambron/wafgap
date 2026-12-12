@@ -144,7 +144,7 @@ interface FileFacts {
 
 const DEFAULT_EXPORT_LOCAL = '__default_export__';
 
-function parserPlugins(path: string): any[] {
+export function parserPlugins(path: string): any[] {
   if (/\.(c|m)?ts$/.test(path)) return ['typescript'];
   if (/\.tsx$/.test(path)) return ['typescript', 'jsx'];
   return ['jsx'];
