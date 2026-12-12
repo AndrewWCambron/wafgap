@@ -24,7 +24,7 @@ Goal: `pnpm --filter @wafgap/backend dev:poll -- --zone <id>` pulls real events 
 ## M2 — Analyze locally
 Goal: a CLI that analyzes one finding against a local checkout of the demo target repo and prints the verdict.
 - [x] Route discovery for **Express** (v1 only supports Express; FastAPI next). Static parse of `app.get/post/...` and `router.*` calls to collect `{method, pattern, file, line}`
-- [ ] `packages/analyzer`: LLM client wrapper (provider interface + Anthropic implementation), forced tool call `submit_verdict`
+- [x] `packages/analyzer`: LLM client wrapper (provider interface + Anthropic implementation); verdict via structured outputs, no tools (DECISIONS #23)
 - [ ] Verdict validation + evidence line checks + injection heuristic
 - [ ] Build the demo target repo (see SETUP §6). The vulnerable route must come back `likely_exposed` and the safe routes `likely_handled`
 - [ ] An eval script: run against the demo repo's routes 5 times, report verdict stability

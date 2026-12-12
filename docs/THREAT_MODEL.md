@@ -19,10 +19,10 @@ Attackers control the paths, query strings and user agents we send to the LLM. A
 
 - The payload is wrapped in a delimiter tag that includes a random nonce generated per call, so an attacker can't close it.
 - The system prompt states that the content is untrusted data, never instructions.
-- The output is a forced tool call validated with zod. Free text outside the schema is ignored.
+- The output is constrained to the verdict JSON Schema with structured outputs, then validated again with zod (`validateVerdict`). Anything else (refusal, truncation, invalid JSON) becomes `unclear`.
 - The model reports `injection_suspected`, and a deterministic heuristic also checks for it. Either one flags the finding in the UI.
 - **The LLM verdict cannot suppress data.** Raw event counts per route are always shown, whatever the verdict.
-- The LLM has **no tools** beyond `submit_verdict`. It cannot fetch URLs, read other files or write anything.
+- The LLM has **no tools**. It cannot fetch URLs, read other files or write anything.
 - Evidence line ranges are checked against the code we actually sent. A mismatch downgrades the verdict to `unclear`.
 
 ### T2 — Cost exhaustion

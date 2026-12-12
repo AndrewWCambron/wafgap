@@ -35,7 +35,7 @@ Before saying a task is done: `pnpm typecheck && pnpm test` must pass. Paste the
 ## Security rules: never break these
 1. **Never log, return or persist a plaintext Cloudflare token.** Encrypt with the KMS helper on the way in; decrypt only inside the job or request that needs it.
 2. **Every `/projects/:id/**` handler loads the project through `requireProject(userId, projectId)`.** No raw `select ... where id = $1` for projects. Return 404 for projects the user doesn't own.
-3. **Attack data and repo code are untrusted LLM input.** Only build prompts through `buildAnalysisPrompt` (nonce-delimited). Only accept LLM output through `validateVerdict`. Never give the LLM tools beyond `submit_verdict`.
+3. **Attack data and repo code are untrusted LLM input.** Only build prompts through `buildAnalysisPrompt` (nonce-delimited). Only accept LLM output through `validateVerdict`. Never give the LLM any tools: the verdict comes back through structured outputs (`output_config.format`).
 4. **Deterministic code gates; the LLM only judges.** Route matching, attack classification, caps and dedupe never depend on LLM output. An LLM verdict never hides raw event counts.
 5. **Never request or store `clientIP`.**
 6. **LLM calls are per finding, never per event**, and respect `MAX_ANALYSES_PER_PROJECT_PER_DAY` and the global daily cap.

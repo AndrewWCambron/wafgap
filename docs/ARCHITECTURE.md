@@ -115,8 +115,8 @@ poll_project(project_id)
 
 analyze_finding(finding_id)
   1. Fetch the handler source at HEAD of the default branch (GitHub App installation token).
-  2. Build the prompt (sanitized sample events + numbered code). Call the LLM with a forced
-     tool call that returns the verdict JSON.
+  2. Build the prompt (sanitized sample events + numbered code). Call the LLM (no tools) with
+     structured outputs that return the verdict JSON.
   3. Validate the verdict (zod + evidence-line checks). On failure: verdict = 'unclear'.
   4. Save the verdict, model, prompt_version and commit SHA. Enqueue notify if the verdict
      is likely_exposed and changed.
