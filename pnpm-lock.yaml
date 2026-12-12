@@ -47,9 +47,15 @@ importers:
 
   services/backend:
     dependencies:
+      '@wafgap/analyzer':
+        specifier: workspace:*
+        version: link:../../packages/analyzer
       '@wafgap/cloudflare':
         specifier: workspace:*
         version: link:../../packages/cloudflare
+      '@wafgap/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       kysely:
         specifier: ^0.29.9
         version: 0.29.9

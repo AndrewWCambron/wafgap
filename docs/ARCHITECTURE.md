@@ -100,10 +100,16 @@ poll_project(project_id)
   3. Drop any event whose host isn't one of the project's hostnames (case-insensitive; no host →
      dropped); log the drop count. Defense in depth: a zone covers every subdomain, and an
      off-host event would be matched against the wrong repo's routes.
-     Insert events (ON CONFLICT DO NOTHING on project_id, ray_id, match_index).
   4. Classify each event's attack class (deterministic) and match its path to a route
-     pattern (deterministic). Unmatched paths are counted but not analyzed.
-  5. Upsert findings. Bump event_count and last_seen.
+     pattern (deterministic). Unmatched paths are stored (matched_route = null) with no
+     finding: counted but not analyzed.
+  5. ONE TRANSACTION PER PAGE: insert events (ON CONFLICT DO NOTHING on project_id, ray_id,
+     match_index) RETURNING the rows actually inserted; aggregate only those into findings
+     (event_count += n, first_seen = least, last_seen = greatest); link events to findings;
+     advance last_event_at (greatest). Re-fetched boundary rows and replayed jobs change
+     nothing; a failed page rolls back whole. Findings past MAX_FINDINGS_PER_PROJECT (100)
+     are still created but get verdict 'unclear' + analysis_note 'cap_reached' (THREAT_MODEL T2).
+     Each run records a scans row (counts; on failure a redacted error).
   6. Enqueue analyze_finding for findings that are new, or whose handler file
      changed (new commit SHA), and that are under the daily analysis cap.
 
