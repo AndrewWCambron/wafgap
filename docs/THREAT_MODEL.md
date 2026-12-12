@@ -20,10 +20,12 @@ Attackers control the paths, query strings and user agents we send to the LLM. A
 - The payload is wrapped in a delimiter tag that includes a random nonce generated per call, so an attacker can't close it.
 - The system prompt states that the content is untrusted data, never instructions.
 - The output is constrained to the verdict JSON Schema with structured outputs, then validated again with zod (`validateVerdict`). Anything else (refusal, truncation, invalid JSON) becomes `unclear`.
-- The model reports `injection_suspected`, and a deterministic heuristic also checks for it. Either one flags the finding in the UI.
+- The model reports `injection_suspected`, and a deterministic heuristic also checks for it (attack data after undoing URL/HTML/JS escapes, invisible characters and styled letters; repo code in comments and strings only). Either one flags the finding in the UI.
+- **Injection can't buy a safe verdict.** When injection is suspected, `likely_handled` and `not_applicable` are downgraded to `unclear` (note `injection_suspected`). `likely_exposed` is kept.
 - **The LLM verdict cannot suppress data.** Raw event counts per route are always shown, whatever the verdict.
 - The LLM has **no tools**. It cannot fetch URLs, read other files or write anything.
-- Evidence line ranges are checked against the code we actually sent. A mismatch downgrades the verdict to `unclear`.
+- Evidence line ranges are checked against the code we actually sent (including a range of only blank lines). A mismatch downgrades the verdict to `unclear`.
+- `acceptAnalysis` is the only place an LLM result becomes a stored verdict. Refusals and incomplete answers become `unclear`.
 
 ### T2 — Cost exhaustion
 An attacker floods a customer's zone to inflate our LLM spend.
