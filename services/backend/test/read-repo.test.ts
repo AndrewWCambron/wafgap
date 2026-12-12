@@ -3,7 +3,35 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readRepoSources } from '../src/cli/read-repo.js';
+import { readRepoFile, readRepoSources } from '../src/cli/read-repo.js';
+
+test('SECURITY: readRepoFile only reads regular files inside the repo', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'wafgap-repo-'));
+  const outside = await mkdtemp(join(tmpdir(), 'wafgap-outside-'));
+  try {
+    await mkdir(join(root, 'src/lib'), { recursive: true });
+    await writeFile(join(root, 'src/app.js'), 'app');
+    await writeFile(join(root, 'src/lib/db.js'), 'db');
+    await writeFile(join(outside, 'secret.js'), 'secret');
+    await symlink(join(outside, 'secret.js'), join(root, 'src/out-link.js'));
+    await symlink(join(root, 'src/lib/db.js'), join(root, 'src/in-link.js'));
+
+    assert.deepEqual(await readRepoFile(root, 'src/app.js'), { path: 'src/app.js', content: 'app' });
+    assert.deepEqual(await readRepoFile(root, './src/lib/../app.js'), { path: 'src/app.js', content: 'app' });
+    // a symlink that stays inside the repo resolves to its target
+    assert.deepEqual(await readRepoFile(root, 'src/in-link.js'), { path: 'src/lib/db.js', content: 'db' });
+
+    await assert.rejects(readRepoFile(root, '../' + join(outside.split('/').pop()!, 'secret.js')), /outside the repo|not found/);
+    await assert.rejects(readRepoFile(root, join(outside, 'secret.js')), /must be relative/);
+    await assert.rejects(readRepoFile(root, 'src/out-link.js'), /outside the repo/);
+    await assert.rejects(readRepoFile(root, 'src'), /Not a file/);
+    await assert.rejects(readRepoFile(root, '.'), /outside the repo/);
+    await assert.rejects(readRepoFile(root, 'missing.js'), /not found/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
 
 test('SECURITY: readRepoSources skips symlinks, vendored and build dirs, and non-source files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'wafgap-repo-'));

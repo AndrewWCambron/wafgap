@@ -10,7 +10,8 @@
     "db:codegen:check": "kysely-codegen --verify",
     "cf:introspect": "tsx src/cli/cf-introspect.ts",
     "dev:poll": "tsx src/cli/dev-poll.ts",
-    "dev:analyze": "tsx src/cli/dev-analyze.ts"
+    "dev:analyze": "tsx src/cli/dev-analyze.ts",
+    "eval:demo": "tsx src/cli/eval-demo.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

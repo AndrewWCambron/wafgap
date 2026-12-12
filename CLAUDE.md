@@ -29,6 +29,7 @@ pnpm db:start                          # local Supabase (Docker)
 pnpm db:reset                          # re-apply all migrations locally
 pnpm db:new <name>                     # new migration file
 pnpm --filter @wafgap/backend db:codegen   # regenerate Kysely types from the local DB
+pnpm --filter @wafgap/backend eval:demo -- --repo <abs path to wafgap-demo-target>   # live LLM eval, costs ~$0.85
 ```
 Before saying a task is done: `pnpm typecheck && pnpm test` must pass. Paste the summary line.
 
