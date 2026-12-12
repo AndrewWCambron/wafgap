@@ -103,9 +103,9 @@ Create it at GitHub → Settings → Developer settings → GitHub Apps → New.
 - [ ] **Verify the field names** used in `FIREWALL_EVENTS_QUERY` via introspection (see the comments there). Some fields were taken from docs examples and some need confirming
 
 ## 6. Demo target app **[M2]**
-You need traffic to analyze. Create a separate tiny repo `wafgap-demo-target`:
-- [ ] An Express (or FastAPI) app with ~5 routes: some safe (parameterized SQL), and one deliberately vulnerable (string-concatenated SQL in `/api/search?q=`, reflected XSS in `/greet?name=`)
-- [ ] Deploy it at `demo.wafgap.com`, proxied through Cloudflare (e.g. Fly.io / Render free tier, or a Cloudflare Tunnel from your laptop)
+You need traffic to analyze. The demo app lives in a separate private repo, `AndrewWCambron/wafgap-demo-target` (check it out next to this one):
+- [x] An Express app with routes that are deliberately vulnerable (string-concatenated SQL in `/api/search?q=`, reflected XSS in `/greet?name=`) and safe ones (parameterized SQL, allowlist, HTML escaping, path checks). Ground truth: `expected-verdicts.json` in that repo
+- [ ] Expose it at `demo.wafgap.com` with a **Cloudflare Tunnel** (steps in that repo's README). The app listens on `127.0.0.1` only. **Don't deploy it to Fly.io / Render / similar**: their public `*.fly.dev`-style origin address would let anyone attack the vulnerable routes without passing the WAF
 - [ ] Send yourself test attacks (e.g. `curl "https://demo.wafgap.com/api/search?q=1'%20OR%201=1--"`). The custom rules from §5 block them, and they show up as firewall events
 - [ ] **Only attack your own domain.**
 
