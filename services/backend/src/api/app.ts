@@ -1,0 +1,88 @@
+/**
+ * The Fastify API. Knows nothing about Lambda (src/api/lambda.ts arrives with M5; local.ts
+ * listens on a port). Every route needs a Clerk session token unless it sets
+ * `config: { public: true }`.
+ */
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import type { Database } from '../db/client.js';
+import { ensureUser } from '../db/users.js';
+import { bearerToken, type SessionVerifier } from '../auth/verify.js';
+import { registerErrorHandlers } from './errors.js';
+import { healthRoutes } from './routes/health.js';
+import { meRoutes } from './routes/me.js';
+
+export interface AuthContext {
+  /** Our users.id. */
+  userId: string;
+  clerkUserId: string;
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    auth: AuthContext | null;
+  }
+  interface FastifyContextConfig {
+    /** Skip authentication for this route. */
+    public?: boolean;
+  }
+}
+
+/**
+ * THREAT_MODEL T4. pino paths match whole keys: the token arrives nested as cloudflare.apiToken.
+ */
+export const REDACT_PATHS = [
+  'req.headers.authorization',
+  'req.headers.cookie',
+  '*.apiToken',
+  '*.*.apiToken',
+  '*.token',
+  '*.secret',
+  '*.privateKey',
+  '*.cookie',
+];
+
+export const BODY_LIMIT_BYTES = 64 * 1024;
+
+export interface AppDeps {
+  db: Database;
+  verifier: SessionVerifier;
+  /** pino options (level, stream). False disables logging. */
+  logger?: FastifyServerOptions['logger'];
+}
+
+export function loggerOptions(level: string, stream?: { write(msg: string): void }): FastifyServerOptions['logger'] {
+  return {
+    level,
+    redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },
+    // Method and route only: no headers, no client IP.
+    serializers: {
+      req: (req: { method: string; url: string; routeOptions?: { url?: string } }) => ({
+        method: req.method,
+        url: req.url.split('?')[0],
+      }),
+    },
+    ...(stream ? { stream } : {}),
+  } as FastifyServerOptions['logger'];
+}
+
+export function buildApp(deps: AppDeps): FastifyInstance {
+  const app = Fastify({
+    logger: deps.logger ?? false,
+    bodyLimit: BODY_LIMIT_BYTES,
+    // Behind API Gateway the client IP is in a header we don't need; never trust X-Forwarded-*.
+    trustProxy: false,
+  });
+
+  app.decorateRequest('auth', null);
+  app.addHook('onRequest', async (request) => {
+    if (request.routeOptions.config?.public) return;
+    const token = bearerToken(request.headers.authorization);
+    const { clerkUserId } = await deps.verifier.verify(token);
+    request.auth = { userId: await ensureUser(deps.db, clerkUserId), clerkUserId };
+  });
+
+  registerErrorHandlers(app);
+  healthRoutes(app);
+  meRoutes(app, deps);
+  return app;
+}

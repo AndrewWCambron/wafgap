@@ -37,7 +37,7 @@ See ARCHITECTURE → Finding types.
 - [x] Findings schema for this type (`dependency_findings`, filled by `poll_project`; DECISIONS #28)
 
 ## M3 — API + GitHub App
-- [ ] Fastify API with Clerk JWT verification and the `requireProject` helper
+- [x] Fastify API with Clerk JWT verification and the `requireProject` helper
 - [ ] All endpoints in `ARCHITECTURE.md`, with zod-validated input/output from `packages/shared`
 - [ ] KMS encrypt/decrypt for CF tokens (locally: a dev-only AES key behind the same interface. **It must refuse to run when NODE_ENV=production**)
 - [ ] GitHub App: setup redirect, webhook with HMAC verification, installation tokens, fetch file contents at a SHA

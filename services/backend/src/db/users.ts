@@ -1,0 +1,21 @@
+import type { Database } from './client.js';
+
+/**
+ * Our users.id for a Clerk user, creating the row on first sight. Insert-if-missing rather than
+ * an upsert-update, so a normal request doesn't write (or bump updated_at).
+ */
+export async function ensureUser(db: Database, clerkUserId: string): Promise<string> {
+  const inserted = await db
+    .insertInto('users')
+    .values({ clerk_user_id: clerkUserId })
+    .onConflict((oc) => oc.column('clerk_user_id').doNothing())
+    .returning('id')
+    .executeTakeFirst();
+  if (inserted) return inserted.id;
+  const row = await db.selectFrom('users').select('id').where('clerk_user_id', '=', clerkUserId).executeTakeFirstOrThrow();
+  return row.id;
+}
+
+export async function getUser(db: Database, id: string) {
+  return db.selectFrom('users').select(['id', 'github_login']).where('id', '=', id).executeTakeFirst();
+}

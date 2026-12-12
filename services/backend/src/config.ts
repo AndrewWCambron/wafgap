@@ -33,3 +33,39 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   }
   return parsed.data;
 }
+
+const CommaList = z
+  .string()
+  .transform((v) => v.split(',').map((x) => x.trim()).filter(Boolean));
+
+/** An origin such as http://localhost:3000 or https://app.wafgap.com (no path, no trailing slash). */
+const isOrigin = (v: string) => URL.canParse(v) && new URL(v).origin === v;
+
+const ApiConfigSchema = ConfigSchema.extend({
+  /**
+   * Clerk's PEM public key (Dashboard → API keys → Show JWT public key). Public, not secret.
+   * Enables networkless verification. `\n` escapes from one-line env files are unescaped.
+   */
+  CLERK_JWT_KEY: z
+    .string()
+    .transform((v) => v.replace(/\\n/g, '\n').trim())
+    .refine((v) => v.startsWith('-----BEGIN PUBLIC KEY-----') && v.endsWith('-----END PUBLIC KEY-----'), 'must be a PEM public key'),
+  /** Clerk Frontend API URL, e.g. https://xxx.clerk.accounts.dev. Checked against `iss`. */
+  CLERK_ISSUER: z.string().refine((v) => isOrigin(v) && v.startsWith('https://'), 'must be an https origin'),
+  /** Origins of our web app, comma-separated. Checked against `azp`. */
+  CLERK_AUTHORIZED_PARTIES: CommaList.refine((l) => l.length > 0 && l.every(isOrigin), 'must be a comma-separated list of origins'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+});
+
+export type ApiConfig = z.infer<typeof ApiConfigSchema>;
+
+/** Config for the API (the CLIs use loadConfig and don't need the Clerk variables). */
+export function loadApiConfig(env: Record<string, string | undefined> = process.env): ApiConfig {
+  const parsed = ApiConfigSchema.safeParse(env);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
+    throw new ConfigError(`Invalid configuration: ${problems.join('; ')}`);
+  }
+  return parsed.data;
+}

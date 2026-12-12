@@ -1,4 +1,6 @@
+import type { Selectable } from 'kysely';
 import type { Database } from './client.js';
+import type { Projects } from './generated.js';
 
 /** A project as jobs see it. Deliberately excludes the credential ciphertext. */
 export interface Project {
@@ -22,15 +24,19 @@ export interface Project {
  * Route handlers must use requireProject(userId, projectId) instead (CLAUDE.md rule 2).
  */
 export async function getProjectForJob(db: Database, id: string): Promise<Project | null> {
-  const row = await db
-    .selectFrom('projects')
-    .select([
-      'id', 'user_id', 'name', 'provider', 'cf_zone_id', 'hostnames', 'github_repo', 'github_installation_id',
-      'framework', 'poll_enabled', 'last_polled_at', 'last_event_at',
-    ])
-    .where('id', '=', id)
-    .executeTakeFirst();
-  if (!row) return null;
+  const row = await db.selectFrom('projects').select(PROJECT_COLUMNS).where('id', '=', id).executeTakeFirst();
+  return row ? toProject(row) : null;
+}
+
+/** Never the credential columns: they stay in the DB until a job decrypts them. */
+export const PROJECT_COLUMNS = [
+  'id', 'user_id', 'name', 'provider', 'cf_zone_id', 'hostnames', 'github_repo', 'github_installation_id',
+  'framework', 'poll_enabled', 'last_polled_at', 'last_event_at',
+] as const;
+
+type ProjectRow = Pick<Selectable<Projects>, (typeof PROJECT_COLUMNS)[number]>;
+
+export function toProject(row: ProjectRow): Project {
   return {
     id: row.id,
     userId: row.user_id,
