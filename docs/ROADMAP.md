@@ -16,6 +16,8 @@ Goal: `pnpm --filter @wafgap/backend dev:poll -- --zone <id>` pulls real events 
 - [ ] Verify field names via introspection, then update `queries.ts`
 - [ ] `services/backend`: db client (Kysely + `kysely-codegen` types from the local DB)
 - [ ] `poll_project` job function (plain async function, runnable from a CLI script)
+- [ ] Handle both `firewallCustom` and `firewallManaged` events (schema + classifier)
+- [ ] Hostname scoping: `projects.hostnames`, filter the Cloudflare query by host, drop off-host events after fetching
 - [ ] Event → attack class → route match → upsert findings
 - [ ] Tests: classifier, matcher, idempotent inserts (re-running a poll creates no duplicates)
 
@@ -27,6 +29,13 @@ Goal: a CLI that analyzes one finding against a local checkout of the demo targe
 - [ ] Build the demo target repo (see SETUP §6). The vulnerable route must come back `likely_exposed` and the safe routes `likely_handled`
 - [ ] An eval script: run against the demo repo's routes 5 times, report verdict stability
 
+## M2.5 — Dependency exposure findings
+See ARCHITECTURE → Finding types.
+- [ ] Extract CVE IDs from managed-rule descriptions (deterministic)
+- [ ] Query OSV.dev for affected packages and version ranges
+- [ ] Parse `package-lock.json`, `pnpm-lock.yaml` and `yarn.lock` from the repo
+- [ ] Findings schema for this type (design it then; don't change the schema before this milestone)
+
 ## M3 — API + GitHub App
 - [ ] Fastify API with Clerk JWT verification and the `requireProject` helper
 - [ ] All endpoints in `ARCHITECTURE.md`, with zod-validated input/output from `packages/shared`
@@ -36,8 +45,9 @@ Goal: a CLI that analyzes one finding against a local checkout of the demo targe
 
 ## M4 — Web dashboard
 - [ ] Next.js App Router + Clerk + Tailwind
-- [ ] Clerk setup: run docs/prompts/clerk-setup.md from inside apps/web after the Next.js app exists. Skip checklist item 1 (plugin/MCP install).
+- [ ] Clerk setup: run docs/prompts/clerk-setup.md from inside apps/web after the Next.js app exists; at its checklist answer 'yes to 2 and 3, skip 1' (no Clerk plugin/MCP)
 - [ ] Onboarding: connect Cloudflare (zone id + token, with a "test connection" button), install the GitHub App, pick a repo
+- [ ] Hostname field in onboarding (which hostnames of the zone belong to this repo)
 - [ ] Findings table (verdict badge, route, attack class, event count, last seen), finding detail (reasoning, evidence with line links to GitHub, sample events)
 - [ ] Events explorer with cursor pagination and filters
 
@@ -63,3 +73,8 @@ Goal: a CLI that analyzes one finding against a local checkout of the demo targe
 - Dynamic replay against a user-provided staging URL (needs SSRF protections first, see THREAT_MODEL T7)
 - FastAPI / Next.js route handlers / Django route discovery
 - Bring-your-own LLM key, then Stripe
+- Additional WAF providers, in this order. When this starts, move Cloudflare specifics behind a provider interface first:
+  1. AWS WAF: customer-enabled WAF logging + a cross-account read role (`GetSampledRequests` is too limited)
+  2. Coraza / ModSecurity: push ingestion (audit logs via HTTPS to a per-project ingest URL)
+  3. Azure WAF / Google Cloud Armor: on demand
+  4. Fastly / Akamai: only if a customer asks

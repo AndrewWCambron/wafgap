@@ -2,6 +2,8 @@
 
 **Find the endpoints that are only safe because your WAF is in front of them.**
 
+**Why:** about half of surveyed organizations rely on a WAF to cover known flaws: 14% use it instead of patching and 36% as a temporary safeguard ([Dark Reading, 2022](https://www.darkreading.com/cyberattacks-data-breaches/half-of-orgs-use-web-application-firewalls-to-paper-over-flaws)). WAFGap shows where that's the case in your code.
+
 WAFGap reads the attacks Cloudflare blocked on your site, matches them to the routes in your GitHub repo, and uses an LLM to check whether your code would have handled each attack on its own. You get a short list: *likely exposed*, *likely handled*, or *unclear*, with the exact lines that matter.
 
 > Status: early development. See [docs/ROADMAP.md](docs/ROADMAP.md).

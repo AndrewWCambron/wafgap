@@ -25,7 +25,11 @@ v1 is **static analysis only** (the LLM reads code). v2 adds **dynamic replay** 
                       │ HTTPS + Clerk JWT
                       ▼
             ┌──────────────────────┐
-            │ API Gateway HTTP API │  (throttling, CORS)
+            │ Cloudflare proxy     │  api.wafgap.com (WAF in front of our own API)
+            └─────────┬────────────┘
+                      ▼
+            ┌──────────────────────┐
+            │ API Gateway HTTP API │  (custom domain, throttling, CORS)
             └─────────┬────────────┘
                       ▼
             ┌──────────────────────┐      ┌───────────────────────────┐
@@ -51,13 +55,33 @@ v1 is **static analysis only** (the LLM reads code). v2 adds **dynamic replay** 
 | Component | Where | Responsibility |
 |---|---|---|
 | `apps/web` | Vercel | Dashboard, onboarding (connect Cloudflare + install GitHub App), findings list. **Never touches the database or secrets directly.** Calls the API with the Clerk session token. |
-| `services/backend` (api) | AWS Lambda + API Gateway HTTP API | REST API (Fastify via `@fastify/aws-lambda`). Verifies Clerk JWTs, enforces project ownership, encrypts tokens via KMS, enqueues scans. |
+| `services/backend` (api) | AWS Lambda + API Gateway HTTP API at `api.wafgap.com` | REST API (Fastify via `@fastify/aws-lambda`). Verifies Clerk JWTs, enforces project ownership, encrypts tokens via KMS, enqueues scans. |
 | `services/backend` (worker) | AWS Lambda, SQS-triggered | Processes SQS jobs: `tick`, `poll_project`, `analyze_finding`, `notify`, `prune`. Reserved concurrency 5 bounds DB connections and LLM spend rate. |
 | `packages/cloudflare` | library | GraphQL queries, pagination, response schemas. |
 | `packages/analyzer` | library | Attack classification, route matching, sanitization, LLM prompt building, verdict validation. Pure functions where possible. |
 | `packages/shared` | library | Zod schemas and types shared by web and backend (API contracts, verdict schema). |
 | `supabase/migrations` | SQL | **Source of truth** for the database schema. |
 | `infra` | AWS CDK (TypeScript) | Lambdas, HTTP API, SQS + DLQ, EventBridge Scheduler, KMS key, Secrets, IAM, budget alarm. |
+
+## Domains and self-scan
+
+The API is exposed at `api.wafgap.com`: an API Gateway HTTP API custom domain, with the DNS record **proxied through Cloudflare**. WAFGap's own API is therefore protected by Cloudflare's WAF, and WAFGap can scan itself (its own zone linked to its own repo). The dashboard is `app.wafgap.com` on Vercel (DNS only, not proxied). Full subdomain list: `SETUP.md` → Domains.
+
+## Event sources
+
+WAFGap ingests two kinds of Cloudflare firewall events:
+
+| `source` | What it is | `description` |
+|---|---|---|
+| `firewallManaged` | Cloudflare Managed Rules (on free plans, the Free Managed Ruleset) | Cloudflare's rule description, often naming a CVE (e.g. Log4j) |
+| `firewallCustom` | The user's own WAF custom rules | **The user's rule name** (e.g. `SQLi - test rule`) |
+
+Free-plan users mostly see managed-rule CVE events: the Free Managed Ruleset targets high-profile CVEs and doesn't block generic SQLi/XSS probes. Custom rules are how users (and our test setup) get generic attack-class events. The classifier treats both the same way: it reads `description` plus request metadata.
+
+## Finding types
+
+1. **Code exposure** (current design): route × method × attack class. The LLM reads the route handler's code and judges whether it would handle the attack without the WAF.
+2. **Dependency exposure** (*planned, M2.5; not built*): a managed rule that names a CVE → look up the affected package versions (OSV.dev API) → compare with the versions in the repo's lockfile (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`) → "The WAF is your only protection; upgrade X to Y". Mostly deterministic, no LLM. Its schema is designed when M2.5 starts.
 
 ## Job flow
 
