@@ -2,7 +2,7 @@
  * Dev-only (M2): run ONE real LLM analysis against files from a local checkout. Costs money.
  *
  *   pnpm --filter @wafgap/backend dev:analyze -- --repo <dir> --file src/app.js [--file ...]
- *     --route /search --method GET --attack sqli [--query "q=1' OR 1=1--"] [--rule "SQLi"]
+ *     --route /search --method GET --attack sqli [--query "q=1' OR 1=1--"] [--path /concrete/path] [--rule "SQLi"]
  *
  * Reads LLM_API_KEY / LLM_MODEL from the repo-root .env at runtime (or the SDK's own credentials).
  * Prints the validated verdict, the model that answered and token usage. Never prints keys.
@@ -30,6 +30,7 @@ const { values } = parseArgs({
     method: { type: 'string', default: 'GET' },
     attack: { type: 'string' },
     query: { type: 'string' },
+    path: { type: 'string' },
     rule: { type: 'string' },
   },
 });
@@ -56,7 +57,7 @@ const files = values.file.map((f) => {
 const sampleEvents = [
   {
     method: values.method,
-    path: values.route,
+    path: values.path ?? values.route,
     query: values.query ?? null,
     userAgent: 'dev-analyze',
     ruleDescription: values.rule ?? null,
