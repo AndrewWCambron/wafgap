@@ -46,7 +46,25 @@ create trigger github_installations_updated_at before update on github_installat
   for each row execute function set_updated_at();
 
 -- ---------------------------------------------------------------------------
--- projects: one Cloudflare zone <-> one GitHub repo.
+-- valid_hostnames: CHECK helper for projects.hostnames (CHECK can't use subqueries).
+-- Each entry is a lowercase DNS name with at least two labels: no scheme, path, port,
+-- wildcard, empty string or NULL. No duplicates. The API normalizes (lowercases) input.
+-- ---------------------------------------------------------------------------
+create or replace function valid_hostnames(hs text[]) returns boolean
+language sql immutable
+set search_path = ''
+as $$
+  select coalesce(bool_and(
+           h is not null
+           and char_length(h) <= 253
+           and h ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
+         ), false)
+     and count(distinct h) = count(*)
+  from unnest(hs) as h
+$$;
+
+-- ---------------------------------------------------------------------------
+-- projects: one Cloudflare zone (scoped to `hostnames`) <-> one GitHub repo.
 -- cf_token_ciphertext is a KMS envelope-encrypted blob. NEVER store plaintext.
 -- ---------------------------------------------------------------------------
 create table projects (
@@ -59,6 +77,13 @@ create table projects (
   github_installation_id  bigint not null references github_installations(installation_id) on delete cascade,
   github_repo             text not null check (github_repo ~ '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'),
   github_default_branch   text not null default 'main',
+  -- The hostnames of the zone that belong to this repo. Events for other hosts are never ingested.
+  -- No index: nothing queries projects by hostname (the filter runs in code and in the CF query).
+  hostnames               text[] not null
+                            constraint projects_hostnames_count
+                              check (array_ndims(hostnames) = 1 and cardinality(hostnames) between 1 and 20)
+                            constraint projects_hostnames_valid
+                              check (valid_hostnames(hostnames)),
   framework               text not null default 'express' check (framework in ('express')),
   poll_enabled            boolean not null default true,
   slack_webhook_url       text check (slack_webhook_url is null or slack_webhook_url like 'https://hooks.slack.com/%'),

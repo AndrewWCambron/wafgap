@@ -23,6 +23,22 @@ test('classifyAttack prefers rule description', () => {
   assert.equal(classifyAttack({ ruleDescription: 'Log4j Headers', path: '/x' }), 'command_injection');
 });
 
+test('classifyAttack handles our WAF custom rule names (firewallCustom)', () => {
+  assert.equal(classifyAttack({ ruleDescription: 'SQLi - test rule', path: '/api/search', query: '?q=1' }), 'sqli');
+  assert.equal(classifyAttack({ ruleDescription: 'XSS - test rule', path: '/greet', query: '?name=x' }), 'xss');
+  assert.equal(classifyAttack({ ruleDescription: 'Scanner probe - sensitive files', path: '/.env' }), 'scanner_probe');
+  // /.git without a trailing slash doesn't match the path regex: the rule name decides.
+  assert.equal(classifyAttack({ ruleDescription: 'Scanner probe - sensitive files', path: '/.git' }), 'scanner_probe');
+});
+
+test('classifyAttack maps Log4j managed rules (firewallManaged) to command_injection', () => {
+  assert.equal(classifyAttack({ ruleDescription: 'Log4j Headers', path: '/' }), 'command_injection');
+  assert.equal(
+    classifyAttack({ ruleDescription: 'Apache Log4j Remote Code Execution - CVE:CVE-2021-44228', path: '/' }),
+    'command_injection',
+  );
+});
+
 test('classifyAttack falls back to request content', () => {
   assert.equal(classifyAttack({ path: '/api/search', query: "?q=1'%20OR%201=1--" }), 'sqli');
   assert.equal(classifyAttack({ path: '/greet', query: '?name=%3Cscript%3Ealert(1)%3C/script%3E' }), 'xss');

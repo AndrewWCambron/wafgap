@@ -3,15 +3,24 @@
  * Endpoint: POST https://api.cloudflare.com/client/v4/graphql
  * Auth:     Authorization: Bearer <token with Zone → Analytics → Read>
  *
- * FIELD VERIFICATION STATUS
- *   Confirmed from Cloudflare's "Querying Firewall Events" tutorial:
- *     action, clientAsn, clientCountryName, clientRequestPath, clientRequestQuery,
- *     datetime, source, userAgent; filter datetime_geq / datetime_leq; orderBy datetime_*.
- *   NOT yet confirmed. Check via introspection before M1 is done:
- *     rayName, matchIndex, ruleId, description, clientRequestHTTPMethodName, clientRequestHTTPHost
- *   Introspection query to run (GraphiQL or curl):
- *     { __type(name: "ZoneFirewallEventsAdaptive") { fields { name type { name kind } } } }
- *   If a field name differs, update it here AND in FirewallEventNodeSchema (events.ts).
+ * FIELD VERIFICATION STATUS: all confirmed by introspection on 2026-12-12
+ * (`pnpm --filter @wafgap/backend cf:introspect`, services/backend/src/cli/cf-introspect.ts).
+ *   ZoneFirewallEventsAdaptive: every field in FIREWALL_EVENTS_QUERY exists. All are NON-NULL:
+ *     datetime: Time!, matchIndex: uint16!, clientAsn: string! (not a number),
+ *     rayName, action, source, ruleId, description, clientRequestHTTPMethodName,
+ *     clientRequestHTTPHost, clientRequestPath, clientRequestQuery, userAgent,
+ *     clientCountryName: string!. Absent values come back as "" (sanitizeEvent maps "" → null).
+ *     Also available, unused: rulesetId, originatorRayName, clientRefererHost, clientASNDescription.
+ *     Lowercase-camel aliases exist (clientRequestHttpHost, clientRequestHttpMethodName); we use the
+ *     HTTP spelling everywhere.
+ *   ZoneFirewallEventsAdaptiveFilter_InputObject: datetime_geq / datetime_leq (Time), action_in,
+ *     source_in, clientRequestHTTPHost_in ([string!]). `_in` is an exact match; there is
+ *     clientRequestHTTPHost_ilike but no case-insensitive `_in`, hence the post-fetch host check.
+ *   Zone settings (firewallEventsAdaptive): enabled, maxDuration, maxNumberOfFields, maxPageSize,
+ *     notOlderThan. Free plan on the test zone: maxDuration 2592000 s (30 d), maxPageSize 10000,
+ *     notOlderThan 2678400 s (31 d), maxNumberOfFields 40.
+ *   The live FIREWALL_EVENTS_QUERY with the host + source filters returns no errors[].
+ *   Re-run the script if Cloudflare changes the schema.
  *
  * We deliberately do NOT request clientIP. We don't want to store it.
  */
@@ -87,12 +96,23 @@ export const BLOCKING_ACTIONS = [
   'connection_close',
 ] as const;
 
+/**
+ * Event sources WAFGap ingests: Cloudflare Managed Rules and the user's WAF custom rules
+ * (for firewallCustom, `description` is the user's rule name). See ARCHITECTURE → Event sources.
+ */
+export const FIREWALL_SOURCES = ['firewallManaged', 'firewallCustom'] as const;
+
 export function firewallEventsVariables(params: {
   zoneTag: string;
   since: Date;
   until: Date;
   limit: number;
+  /** The project's hostnames (lowercase). Must be non-empty: a zone covers every subdomain. */
+  hostnames: readonly string[];
 }) {
+  if (params.hostnames.length === 0) {
+    throw new Error('firewallEventsVariables: hostnames must not be empty');
+  }
   return {
     zoneTag: params.zoneTag,
     limit: params.limit,
@@ -100,6 +120,8 @@ export function firewallEventsVariables(params: {
       datetime_geq: params.since.toISOString(),
       datetime_leq: params.until.toISOString(),
       action_in: [...BLOCKING_ACTIONS],
+      source_in: [...FIREWALL_SOURCES],
+      clientRequestHTTPHost_in: [...params.hostnames],
     },
   };
 }

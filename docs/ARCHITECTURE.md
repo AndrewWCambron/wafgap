@@ -93,9 +93,13 @@ tick (every 15 min, from EventBridge)
 poll_project(project_id)
   1. Decrypt the CF token (KMS). Read zone settings (maxDuration, maxPageSize, notOlderThan).
   2. Page through firewallEventsAdaptive from the cursor (last_event_at) to now,
-     within maxDuration-sized windows. Stop after a time budget (~3 min, well under the
+     within maxDuration-sized windows, filtered to the project's hostnames
+     (clientRequestHTTPHost_in), source_in [firewallManaged, firewallCustom] and blocking actions. Stop after a time budget (~3 min, well under the
      5 min Lambda timeout): save the cursor and enqueue another poll_project to continue.
-  3. Insert events (ON CONFLICT DO NOTHING on project_id, ray_id, match_index).
+  3. Drop any event whose host isn't one of the project's hostnames (case-insensitive; no host →
+     dropped); log the drop count. Defense in depth: a zone covers every subdomain, and an
+     off-host event would be matched against the wrong repo's routes.
+     Insert events (ON CONFLICT DO NOTHING on project_id, ray_id, match_index).
   4. Classify each event's attack class (deterministic) and match its path to a route
      pattern (deterministic). Unmatched paths are counted but not analyzed.
   5. Upsert findings. Bump event_count and last_seen.
@@ -135,7 +139,7 @@ Cursor-based on `(occurred_at DESC, id DESC)` for events and `(last_seen DESC, i
 ```
 GET    /health
 GET    /me
-POST   /projects                         { name, cfZoneId, cfApiToken, githubRepo }
+POST   /projects                         { name, cfZoneId, cfApiToken, githubRepo, hostnames }
 GET    /projects
 GET    /projects/:id
 PATCH  /projects/:id                     { name?, pollEnabled?, slackWebhookUrl? }
@@ -148,5 +152,7 @@ PATCH  /projects/:id/findings/:fid       { status: 'open'|'fixed'|'false_positiv
 POST   /github/webhook                   GitHub App webhook (installation events), HMAC verified
 GET    /github/setup                     GitHub App post-install redirect; links installation to user
 ```
+
+`hostnames`: 1–20 hostnames of the zone that belong to this repo (e.g. `["demo.wafgap.com"]`). The API lowercases them and rejects schemes, paths, ports and wildcards; the DB enforces the same with CHECK constraints.
 
 Every `/projects/:id/**` handler must check that the project belongs to the authenticated user. Return 404, not 403, for other users' projects.

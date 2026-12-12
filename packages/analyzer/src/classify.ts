@@ -16,6 +16,8 @@ const RULES: Rule[] = [
   // Scanner probes first: these hit paths that typically don't exist in the target app.
   {
     cls: 'scanner_probe',
+    // e.g. the custom rule "Scanner probe - sensitive files" (docs/SETUP.md §5)
+    description: /\bscanner\b|sensitive files/i,
     request:
       /(^|\/)(wp-login\.php|wp-admin|xmlrpc\.php|phpmyadmin|\.env(\.|$|\/)|\.git\/|\.aws\/|actuator\/|cgi-bin\/|server-status|\.DS_Store|config\.php)/i,
   },
