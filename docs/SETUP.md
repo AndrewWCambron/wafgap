@@ -51,6 +51,7 @@ The project domain is `wafgap.com`, with DNS on Cloudflare.
 - [ X ] Copy `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`
 - [ X ] Note your Clerk **Frontend API URL / issuer**. The backend verifies session JWTs with `@clerk/backend`
 - [ ] **[M3]** In `.env`: `CLERK_JWT_KEY` = the **PEM public key** (Clerk → API keys → Show JWT public key → PEM; one line with `\n` is fine), `CLERK_ISSUER` = the Frontend API URL (`https://….clerk.accounts.dev`), `CLERK_AUTHORIZED_PARTIES=http://localhost:3000`. Then `pnpm --filter @wafgap/backend dev:api` serves the API on `http://127.0.0.1:4000`
+- [ ] **[M3]** In `.env`: `DEV_TOKEN_KEY` = the output of `openssl rand -base64 32` (encrypts Cloudflare tokens locally; refused when `NODE_ENV=production`). If your `.env` has an old `KMS_KEY_ID=` line, rename it to `KMS_KEY_ARN=` (leave it empty locally)
 - [ ] Add `https://app.wafgap.com` **[M5]** and `http://localhost:3000` to allowed origins
 
 ## 4. GitHub App **[M3]**

@@ -16,6 +16,10 @@ const ConfigSchema = z.object({
     .refine((v) => URL.canParse(v), 'must be a valid URL'),
   /** THREAT_MODEL T2: findings beyond this per project are stored but marked cap_reached. */
   MAX_FINDINGS_PER_PROJECT: z.coerce.number().int().positive().default(100),
+  /** Local only: 32 random bytes, base64 (`openssl rand -base64 32`). Refused in production. */
+  DEV_TOKEN_KEY: z.string().optional(),
+  /** M5: the CDK-created KMS key that encrypts WAF credentials. Required in production. */
+  KMS_KEY_ARN: z.string().optional(),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

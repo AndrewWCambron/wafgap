@@ -46,7 +46,7 @@ v1 is **static analysis only** (the LLM reads code). v2 adds **dynamic replay** 
                                       └────────▶ Cloudflare GraphQL API (firewall events)
 
  No VPC and no NAT: Lambdas reach the internet directly.
- AWS KMS: encrypts/decrypts Cloudflare API tokens (envelope encryption).
+ AWS KMS: encrypts/decrypts Cloudflare API tokens (direct Encrypt/Decrypt, project-bound encryption context; DECISIONS #31).
  AWS Secrets Manager: DB URL, GitHub App private key, LLM key, Clerk secret (read once per Lambda instance).
 ```
 
