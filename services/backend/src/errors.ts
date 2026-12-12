@@ -11,3 +11,7 @@ export class ValidationError extends Error {
 export class UpstreamError extends Error {
   override readonly name = 'UpstreamError';
 }
+/** 401. The message is never shown: every auth failure returns the same body. */
+export class UnauthorizedError extends Error {
+  override readonly name = 'UnauthorizedError';
+}

@@ -13,14 +13,17 @@
     "dev:analyze": "tsx src/cli/dev-analyze.ts",
     "eval:demo": "tsx src/cli/eval-demo.ts",
     "dev:osv": "tsx src/cli/dev-osv.ts",
-    "dev:deps": "tsx src/cli/dev-deps.ts"
+    "dev:deps": "tsx src/cli/dev-deps.ts",
+    "dev:api": "tsx src/api/local.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
+    "@clerk/backend": "^3.39.0",
     "@wafgap/analyzer": "workspace:*",
     "@wafgap/cloudflare": "workspace:*",
     "@wafgap/osv": "workspace:*",
     "@wafgap/shared": "workspace:*",
+    "fastify": "^5.12.9",
     "kysely": "^0.29.9",
     "pg": "^8.23.1",
     "zod": "^4.6.7"

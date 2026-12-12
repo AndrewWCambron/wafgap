@@ -36,7 +36,10 @@ Lambda rules:
 General rules:
 - Job functions are idempotent: safe to run twice with the same input (SQS is at-least-once).
 - Job functions take dependencies as arguments (`{ db, cf, gh, llm, cipher, now }`) so tests can inject fakes.
-- Use `requireProject(userId, projectId)` in every project-scoped route. Add a two-user isolation test for every new route.
+- Use `requireProject(db, request.auth.userId, projectId)` (`src/auth/requireProject.ts`) in every project-scoped route. Add a two-user isolation test for every new route.
+- Routes require a Clerk session token by default (onRequest hook in `src/api/app.ts`); only routes with `config: { public: true }` skip it. Webhooks that are public must verify their own signature.
+- Validate input with `parse(schema, value)` (`src/api/validate.ts`) using schemas from `packages/shared`; throw the typed errors, never `reply.status(...)` by hand. Every error body is `{ error: { code, message } }` (`ApiErrorSchema`).
+- API tests mint real RS256 Clerk-style tokens (header `cat: 'cl_B7d4PD111AAA'`, the session-token category `verifyToken` requires) with a throwaway key: see `test/api.test.ts`.
 - The logger (pino) has `redact` configured for: `req.headers.authorization`, `*.apiToken`, `*.*.apiToken` (the token arrives as `cloudflare.apiToken`; pino paths take whole keys, no partial-name globs), `*.token`, `*.secret`, `*.privateKey`, `*.cookie`.
 - Never put a Cloudflare token or GitHub installation token in a job payload. Payloads carry ids only.
 - The daily LLM caps are checked in `analyzeFinding` before calling the LLM. Record token usage on the `scans` row.
