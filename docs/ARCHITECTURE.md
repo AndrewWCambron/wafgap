@@ -81,7 +81,7 @@ Free-plan users mostly see managed-rule CVE events: the Free Managed Ruleset tar
 ## Finding types
 
 1. **Code exposure** (current design): route × method × attack class. The LLM reads the route handler's code and judges whether it would handle the attack without the WAF.
-2. **Dependency exposure** (*planned, M2.5; not built*): a managed rule that names a CVE → look up the affected package versions (OSV.dev API) → compare with the versions in the repo's lockfile (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`) → "The WAF is your only protection; upgrade X to Y". Mostly deterministic, no LLM. Its schema is designed when M2.5 starts.
+2. **Dependency exposure** (*M2.5, in progress*): a managed rule that names a CVE or GHSA ID (`extractVulnIds`) → look up the affected package versions (`@wafgap/osv`: `GET /v1/vulns/{id}`, then its `aliases` one hop, because a CVE record usually carries only git ranges and the package ranges live in its GHSA record; "not found" means closed-source, so no dependency exposure) → compare with the versions in the repo's lockfile (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`) → "The WAF is your only protection; upgrade X to Y". Mostly deterministic, no LLM. Its schema is designed when M2.5 starts.
 
 ## Job flow
 

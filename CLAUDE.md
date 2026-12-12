@@ -14,6 +14,7 @@ Read these before non-trivial work. They are the source of truth:
 - `services/backend`: Fastify API (Lambda behind API Gateway HTTP API) + SQS-triggered worker Lambda; same package, separate handlers
 - `packages/shared`: zod schemas/types shared by web and backend (API contracts, verdict schema)
 - `packages/cloudflare`: GraphQL queries + response schemas
+- `packages/osv`: OSV.dev client (vulnerability ID → affected packages and version ranges, following aliases one hop), response schemas, in-memory cache
 - `packages/analyzer`: attack classification, route matching, injection heuristic, prompt building, verdict validation
 - `supabase/migrations`: SQL migrations, **the schema source of truth**; Kysely + kysely-codegen for typed queries
 - `infra`: AWS CDK (TypeScript)

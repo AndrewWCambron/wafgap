@@ -1,0 +1,31 @@
+{
+  "id": "GHSA-f46r-rw29-r322",
+  "modified": "2025-04-25T14:32:54Z",
+  "aliases": [
+    "CVE-2025-43864"
+  ],
+  "summary": "React Router allows a DoS via cache poisoning by forcing SPA mode",
+  "affected": [
+    {
+      "package": {
+        "name": "react-router",
+        "ecosystem": "npm",
+        "purl": "pkg:npm/react-router"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "7.2.0"
+            },
+            {
+              "fixed": "7.5.2"
+            }
+          ]
+        }
+      ],
+      "versions": null
+    }
+  ]
+}
