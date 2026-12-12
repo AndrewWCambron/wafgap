@@ -1,0 +1,211 @@
+{
+  "id": "GHSA-fv66-9v8q-g76r",
+  "modified": "2025-12-09T17:46:07.154758Z",
+  "aliases": [
+    "CVE-2025-55182"
+  ],
+  "summary": "React Server Components are Vulnerable to RCE",
+  "affected": [
+    {
+      "package": {
+        "name": "react-server-dom-webpack",
+        "ecosystem": "npm",
+        "purl": "pkg:npm/react-server-dom-webpack"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "19.0.0"
+            },
+            {
+              "fixed": "19.0.1"
+            }
+          ]
+        }
+      ],
+      "versions": [
+        "19.0.0"
+      ]
+    },
+    {
+      "package": {
+        "name": "react-server-dom-webpack",
+        "ecosystem": "npm",
+        "purl": "pkg:npm/react-server-dom-webpack"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "19.1.0"
+            },
+            {
+              "fixed": "19.1.2"
+            }
+          ]
+        }
+      ],
+      "versions": null
+    },
+    {
+      "package": {
+        "name": "react-server-dom-webpack",
+        "ecosystem": "npm",
+        "purl": "pkg:npm/react-server-dom-webpack"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "19.2.0"
+            },
+            {
+              "fixed": "19.2.1"
+            }
+          ]
+        }
+      ],
+      "versions": [
+        "19.2.0"
+      ]
+    },
+    {
+      "package": {
+        "name": "react-server-dom-turbopack",
+        "ecosystem": "npm",
+        "purl": "pkg:npm/react-server-dom-turbopack"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "19.0.0"
+            },
+            {
+              "fixed": "19.0.1"
+            }
+          ]
+        }
+      ],
+      "versions": [
+        "19.0.0"
+      ]
+    },
+    {
+      "package": {
+        "name": "react-server-dom-turbopack",
+        "ecosystem": "npm",
+        "purl": "pkg:npm/react-server-dom-turbopack"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "19.1.0"
+            },
+            {
+              "fixed": "19.1.2"
+            }
+          ]
+        }
+      ],
+      "versions": null
+    },
+    {
+      "package": {
+        "name": "react-server-dom-turbopack",
+        "ecosystem": "npm",
+        "purl": "pkg:npm/react-server-dom-turbopack"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "19.2.0"
+            },
+            {
+              "fixed": "19.2.1"
+            }
+          ]
+        }
+      ],
+      "versions": [
+        "19.2.0"
+      ]
+    },
+    {
+      "package": {
+        "name": "react-server-dom-parcel",
+        "ecosystem": "npm",
+        "purl": "pkg:npm/react-server-dom-parcel"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "19.0.0"
+            },
+            {
+              "fixed": "19.0.1"
+            }
+          ]
+        }
+      ],
+      "versions": [
+        "19.0.0"
+      ]
+    },
+    {
+      "package": {
+        "name": "react-server-dom-parcel",
+        "ecosystem": "npm",
+        "purl": "pkg:npm/react-server-dom-parcel"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "19.1.0"
+            },
+            {
+              "fixed": "19.1.2"
+            }
+          ]
+        }
+      ],
+      "versions": null
+    },
+    {
+      "package": {
+        "name": "react-server-dom-parcel",
+        "ecosystem": "npm",
+        "purl": "pkg:npm/react-server-dom-parcel"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "19.2.0"
+            },
+            {
+              "fixed": "19.2.1"
+            }
+          ]
+        }
+      ],
+      "versions": [
+        "19.2.0"
+      ]
+    }
+  ]
+}

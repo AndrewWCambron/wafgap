@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readRepoFile, readRepoSources } from '../src/cli/read-repo.js';
+import { readRepoFile, readRepoLockfiles, readRepoSources } from '../src/cli/read-repo.js';
 
 test('SECURITY: readRepoFile only reads regular files inside the repo', async () => {
   const root = await mkdtemp(join(tmpdir(), 'wafgap-repo-'));
@@ -52,6 +52,33 @@ test('SECURITY: readRepoSources skips symlinks, vendored and build dirs, and non
     const files = await readRepoSources(root);
     assert.deepEqual(files.map((f) => f.path).sort(), ['src/app.ts', 'src/routes/users.js']);
     assert.ok(!files.some((f) => f.content.includes('secret')));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
+test('SECURITY: readRepoLockfiles finds nested lockfiles, skips symlinks and node_modules', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'wafgap-repo-'));
+  const outside = await mkdtemp(join(tmpdir(), 'wafgap-outside-'));
+  try {
+    await mkdir(join(root, 'apps/web'), { recursive: true });
+    await mkdir(join(root, 'node_modules/dep'), { recursive: true });
+    await mkdir(join(root, 'linked'), { recursive: true });
+    await writeFile(join(root, 'pnpm-lock.yaml'), 'root');
+    await writeFile(join(root, 'apps/web/package-lock.json'), 'web');
+    await writeFile(join(root, 'node_modules/dep/yarn.lock'), 'vendored');
+    await writeFile(join(root, 'Gemfile.lock'), 'ruby');
+    await writeFile(join(outside, 'yarn.lock'), 'secret');
+    await symlink(join(outside, 'yarn.lock'), join(root, 'linked/yarn.lock'));
+    await symlink(outside, join(root, 'out-dir'));
+
+    const { files, skipped } = await readRepoLockfiles(root);
+    assert.deepEqual(files, [
+      { path: 'apps/web/package-lock.json', content: 'web' },
+      { path: 'pnpm-lock.yaml', content: 'root' },
+    ]);
+    assert.deepEqual(skipped, []);
   } finally {
     await rm(root, { recursive: true, force: true });
     await rm(outside, { recursive: true, force: true });

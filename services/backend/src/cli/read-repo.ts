@@ -5,7 +5,13 @@
  */
 import { lstat, readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { MAX_DISCOVERY_FILES, MAX_DISCOVERY_FILE_BYTES, type SourceFile } from '@wafgap/analyzer';
+import {
+  LOCKFILE_NAMES,
+  MAX_DISCOVERY_FILES,
+  MAX_DISCOVERY_FILE_BYTES,
+  MAX_LOCKFILE_BYTES,
+  type SourceFile,
+} from '@wafgap/analyzer';
 
 const SOURCE_EXT = /\.(c|m)?(j|t)sx?$/;
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', '.next', 'out']);
@@ -54,4 +60,39 @@ export async function readRepoFile(root: string, relPath: string): Promise<Sourc
   if (!st.isFile()) throw new Error(`Not a file: ${relPath}`);
   if (st.size > MAX_DISCOVERY_FILE_BYTES) throw new Error(`File too large: ${relPath}`);
   return { path: rel.split(sep).join('/'), content: await readFile(abs, 'utf8') };
+}
+
+const MAX_LOCKFILES = 50;
+const LOCKFILE_SET = new Set<string>(LOCKFILE_NAMES);
+
+/**
+ * Dev-only: find lockfiles anywhere in a local checkout (skipping node_modules, .git, build output).
+ * Same untrusted-repo rules as readRepoSources: symlinks are never followed; oversize files are
+ * reported in `skipped`, not read.
+ */
+export async function readRepoLockfiles(root: string): Promise<{ files: SourceFile[]; skipped: string[] }> {
+  const files: SourceFile[] = [];
+  const skipped: string[] = [];
+  const dirs = [root];
+  while (dirs.length && files.length < MAX_LOCKFILES) {
+    const dir = dirs.pop()!;
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIP_DIRS.has(entry.name)) dirs.push(full);
+        continue;
+      }
+      if (!entry.isFile() || !LOCKFILE_SET.has(entry.name)) continue;
+      const rel = relative(root, full).split(sep).join('/');
+      const st = await lstat(full);
+      if (st.size > MAX_LOCKFILE_BYTES) {
+        skipped.push(rel);
+        continue;
+      }
+      files.push({ path: rel, content: await readFile(full, 'utf8') });
+      if (files.length >= MAX_LOCKFILES) break;
+    }
+  }
+  return { files: files.sort((a, b) => a.path.localeCompare(b.path)), skipped };
 }

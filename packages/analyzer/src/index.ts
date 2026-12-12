@@ -8,3 +8,6 @@ export * from './discovery/paths.js';
 export * from './llm.js';
 export * from './llm-anthropic.js';
 export * from './vuln-ids.js';
+export * from './deps/semver.js';
+export * from './deps/lockfiles.js';
+export * from './deps/match.js';

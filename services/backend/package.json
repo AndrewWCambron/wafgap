@@ -12,7 +12,8 @@
     "dev:poll": "tsx src/cli/dev-poll.ts",
     "dev:analyze": "tsx src/cli/dev-analyze.ts",
     "eval:demo": "tsx src/cli/eval-demo.ts",
-    "dev:osv": "tsx src/cli/dev-osv.ts"
+    "dev:osv": "tsx src/cli/dev-osv.ts",
+    "dev:deps": "tsx src/cli/dev-deps.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
