@@ -33,7 +33,7 @@ Goal: a CLI that analyzes one finding against a local checkout of the demo targe
 See ARCHITECTURE → Finding types.
 - [x] Extract CVE (and GHSA) IDs from managed-rule descriptions (deterministic)
 - [x] Query OSV.dev for affected packages and version ranges (`@wafgap/osv`)
-- [ ] Parse `package-lock.json`, `pnpm-lock.yaml` and `yarn.lock` from the repo
+- [x] Parse `package-lock.json`, `pnpm-lock.yaml` and `yarn.lock` from the repo, and match installed versions against OSV ranges (`analyzer/src/deps/`)
 - [ ] Findings schema for this type (design it then; don't change the schema before this milestone)
 
 ## M3 — API + GitHub App
