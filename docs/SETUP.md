@@ -8,7 +8,7 @@ Everything you need before (and while) building. Tick items off as you go. Items
 - [ X ] Docker Desktop (needed by the Supabase CLI for the local database)
 - [ X ] Supabase CLI (`brew install supabase/tap/supabase` or see the Supabase docs)
 - [ X ] GitHub CLI `gh` (optional but handy)
-- [ X ] AWS CLI v2 + AWS CDK (`npm i -g aws-cdk`) **[M5]**
+- [ ] AWS CLI v2 **[M5]**. AWS CDK is installed per-repo in `infra/` with pnpm during M5 (not globally); run it with `pnpm --filter infra exec cdk ...`
 - [ X ] Claude Code
 
 ## 1. Accounts

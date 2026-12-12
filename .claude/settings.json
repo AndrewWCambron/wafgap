@@ -12,7 +12,9 @@
       "Bash(git diff:*)",
       "Bash(git log:*)",
       "Bash(cdk synth:*)",
-      "Bash(cdk diff:*)"
+      "Bash(cdk diff:*)",
+      "Bash(pnpm exec supabase migration list)",
+      "Bash(pnpm exec supabase status)"
     ],
     "deny": [
       "Read(./.env)",
@@ -27,7 +29,25 @@
       "Bash(cdk destroy:*)",
       "Bash(git push:*)",
       "Bash(vercel:*)",
-      "Bash(aws secretsmanager get-secret-value:*)"
+      "Bash(aws secretsmanager get-secret-value:*)",
+      "Bash(npx supabase db push:*)",
+      "Bash(pnpm exec supabase db push:*)",
+      "Bash(pnpm dlx supabase db push:*)",
+      "Bash(pnpm supabase db push:*)",
+      "Bash(npx supabase link:*)",
+      "Bash(pnpm exec supabase link:*)",
+      "Bash(pnpm dlx supabase link:*)",
+      "Bash(pnpm supabase link:*)",
+      "Bash(npx cdk deploy:*)",
+      "Bash(pnpm exec cdk deploy:*)",
+      "Bash(pnpm dlx cdk deploy:*)",
+      "Bash(pnpm cdk deploy:*)",
+      "Bash(npx cdk destroy:*)",
+      "Bash(pnpm exec cdk destroy:*)",
+      "Bash(pnpm dlx cdk destroy:*)",
+      "Bash(pnpm cdk destroy:*)",
+      "Bash(pnpm --filter * exec cdk deploy:*)",
+      "Bash(pnpm --filter * exec cdk destroy:*)"
     ]
   }
 }

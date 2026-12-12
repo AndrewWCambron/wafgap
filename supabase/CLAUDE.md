@@ -10,4 +10,7 @@ Rules:
 - Add indexes for every query the API runs, especially cursor pagination `(project_id, <ts> desc, id desc)`.
 - Foreign keys to `projects` use `on delete cascade` so deleting a project deletes its data.
 - After a schema change, regenerate the Kysely types (`kysely-codegen`) and commit them.
-- Test locally with `pnpm db:reset`. **Don't run `supabase db push`**: the human applies migrations to the cloud project.
+- Test locally with `pnpm db:reset`. **Never run `db push` in any form** (`npx supabase db push --remote`, `pnpm exec supabase db push --remote`): only the human applies migrations to the cloud project, and only from M5. Without `--remote` this CLI version targets the local database. The deny rules in `.claude/settings.json` catch the common forms, not every variant (`npx -y`, `supabase@x.y.z`); the rule above is what counts.
+
+## Skills
+Use the supabase-postgres-best-practices skill for query, index and schema design. Ignore any guidance about RLS policies, supabase-js or the Data API: this project uses none of them (Data API is disabled; see DECISIONS #9).
