@@ -9,7 +9,7 @@ Rules:
 - Every new table with mutable rows gets `created_at`, `updated_at` and the `set_updated_at` trigger.
 - Add indexes for every query the API runs, especially cursor pagination `(project_id, <ts> desc, id desc)`.
 - Foreign keys to `projects` use `on delete cascade` so deleting a project deletes its data.
-- After a schema change, regenerate the Kysely types (`kysely-codegen`) and commit them.
+- After a schema change: `pnpm db:reset`, then regenerate the Kysely types with `pnpm --filter @wafgap/backend db:codegen` and commit `services/backend/src/db/generated.ts`. The backend's `pnpm test` fails (`kysely-codegen --verify`) when they're stale. Codegen always reads the local DB (`services/backend/.kysely-codegenrc.json`), never `.env`.
 - Test locally with `pnpm db:reset`. **Never run `db push` in any form** (`npx supabase db push --remote`, `pnpm exec supabase db push --remote`): only the human applies migrations to the cloud project, and only from M5. Without `--remote` this CLI version targets the local database. The deny rules in `.claude/settings.json` catch the common forms, not every variant (`npx -y`, `supabase@x.y.z`); the rule above is what counts.
 
 ## Skills
