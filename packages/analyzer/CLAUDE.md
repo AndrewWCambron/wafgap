@@ -8,10 +8,12 @@ Files:
 - `injection.ts`: heuristic prompt-injection detector (URL-decodes up to 2 levels).
 - `prompt.ts`: `buildAnalysisPrompt`, `SYSTEM_PROMPT`, the `submit_verdict` tool (JSON Schema from zod).
 - `validate.ts`: `validateVerdict`, which never throws and downgrades to `unclear` on any doubt.
+- `discovery/express.ts`: `discoverExpressRoutes(files)` → `{ routes, warnings }`. @babel/parser, parse only (never executes repo code); tracks express()/Router() bindings, follows `use()` mounts across CJS/ESM files; falls back to `app`/`router`/`*Router` receivers with an `untracked_receiver` warning.
+- `discovery/paths.ts`: Express 4/5 path syntax → `matchRoute` patterns (`*splat` → `*`, `{/:id}` and `:id?` expand to both variants, regex paths rejected).
 
 Rules:
 - Changing `SYSTEM_PROMPT`, the user prompt layout or `LlmVerdictSchema` → bump `PROMPT_VERSION` in `packages/shared/src/verdict.ts`, and say so.
 - Every bug found in classification or matching gets a regression test in `test/analyzer.test.ts` first.
 - Untrusted text must always pass through `neutralize()` + `clip()` and sit inside the nonce-tagged blocks.
 - Prefer false negatives in `detectInjection` over flagging normal traffic: it flags, it doesn't block.
-- Route discovery (M2) goes in `src/discovery/express.ts`. Parse with a real parser (e.g. `@babel/parser` or `typescript`'s compiler API), not regex.
+- Route discovery parses with @babel/parser, never regex, and never executes repo code. Every discovery bug gets a fixture test in `test/discovery.test.ts`. Keep the size/count/nesting limits: repo code is untrusted (THREAT_MODEL T6).

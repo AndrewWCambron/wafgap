@@ -11,6 +11,8 @@
     "test": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {
+    "@babel/parser": "^8.1.7",
+    "@babel/types": "^8.1.6",
     "@wafgap/shared": "workspace:*",
     "zod": "^4.1.0"
   }

@@ -1,7 +1,9 @@
 /**
  * Dev-only (M1): poll a real Cloudflare zone into the LOCAL database.
  *
- *   pnpm --filter @wafgap/backend dev:poll -- --zone <zone id> --host test.wafgap.com [--host ...] [--routes routes.json]
+ *   pnpm --filter @wafgap/backend dev:poll -- --zone <zone id> --host test.wafgap.com [--host ...]
+ *     [--repo <local checkout>]   discover Express routes from a checkout (M2)
+ *     [--routes routes.json]      or give routes by hand
  *
  * Reads DATABASE_URL and CF_TEST_API_TOKEN from the repo-root .env at runtime. Refuses any
  * non-local database. The token is never stored: the dev project's ciphertext is empty.
@@ -11,10 +13,12 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
+import { discoverExpressRoutes } from '@wafgap/analyzer';
 import { createCloudflareClient } from '@wafgap/cloudflare';
 import { loadConfig } from '../config.js';
 import { createDb } from '../db/client.js';
 import { ensureDevProject, isLocalDatabaseUrl } from './dev-project.js';
+import { readRepoSources } from './read-repo.js';
 import { pollProject } from '../jobs/pollProject.js';
 
 const RoutesSchema = z.array(
@@ -34,6 +38,7 @@ const { values } = parseArgs({
     zone: { type: 'string' },
     host: { type: 'string', multiple: true },
     routes: { type: 'string' },
+    repo: { type: 'string' },
   },
 });
 
@@ -58,7 +63,16 @@ if (!isLocalDatabaseUrl(config.DATABASE_URL)) {
 const token = process.env.CF_TEST_API_TOKEN;
 if (!token) fail('CF_TEST_API_TOKEN must be set in .env.');
 
-const routes = values.routes ? RoutesSchema.parse(JSON.parse(readFileSync(values.routes, 'utf8'))) : [];
+if (values.repo && values.routes) fail('use --repo or --routes, not both');
+let routes = values.routes ? RoutesSchema.parse(JSON.parse(readFileSync(values.routes, 'utf8'))) : [];
+if (values.repo) {
+  const discovered = discoverExpressRoutes(await readRepoSources(values.repo));
+  routes = discovered.routes;
+  const byKind = new Map<string, number>();
+  for (const w of discovered.warnings) byKind.set(w.kind, (byKind.get(w.kind) ?? 0) + 1);
+  console.log(`discovered ${routes.length} routes` + (byKind.size ? ` (warnings: ${[...byKind].map(([k, n]) => `${k} ${n}`).join(', ')})` : ''));
+  for (const r of routes) console.log(`  ${r.method.padEnd(6)} ${r.pattern}  ${r.file}:${r.line}`);
+}
 const hostnames = values.host.map((h) => h.trim().toLowerCase());
 
 const { db, destroy } = createDb(config.DATABASE_URL);
