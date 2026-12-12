@@ -39,7 +39,7 @@ See ARCHITECTURE → Finding types.
 ## M3 — API + GitHub App
 - [x] Fastify API with Clerk JWT verification and the `requireProject` helper
 - [ ] All endpoints in `ARCHITECTURE.md`, with zod-validated input/output from `packages/shared`
-- [ ] KMS encrypt/decrypt for CF tokens (locally: a dev-only AES key behind the same interface. **It must refuse to run when NODE_ENV=production**)
+- [x] KMS encrypt/decrypt for CF tokens (locally: a dev-only AES key behind the same interface. **It must refuse to run when NODE_ENV=production**)
 - [ ] GitHub App: setup redirect, webhook with HMAC verification, installation tokens, fetch file contents at a SHA
 - [ ] Two-user isolation tests for every project route
 

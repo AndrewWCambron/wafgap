@@ -65,3 +65,19 @@ export async function advanceCursor(db: Database, projectId: string, cursor: Dat
 export async function markPolled(db: Database, projectId: string, at: Date): Promise<void> {
   await db.updateTable('projects').set({ last_polled_at: at }).where('id', '=', projectId).execute();
 }
+
+/**
+ * The encrypted credential, for jobs that are about to decrypt it (crypto/decryptingTokenSource).
+ * Kept out of Project and PROJECT_COLUMNS so it never travels further than it must.
+ */
+export async function getProjectCredential(
+  db: Database,
+  projectId: string,
+): Promise<{ ciphertext: Buffer; keyId: string } | null> {
+  const row = await db
+    .selectFrom('projects')
+    .select(['credential_ciphertext', 'credential_key_id'])
+    .where('id', '=', projectId)
+    .executeTakeFirst();
+  return row ? { ciphertext: row.credential_ciphertext, keyId: row.credential_key_id } : null;
+}

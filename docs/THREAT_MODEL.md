@@ -6,7 +6,7 @@ WAFGap stores third-party credentials and reads customers' source code, so it is
 
 | Asset | Where | Protection |
 |---|---|---|
-| Cloudflare API tokens | `projects.credential_ciphertext` (+ `credential_key_id`) | KMS envelope encryption. Plaintext exists only in worker/API memory. Never logged, never returned by the API. Users are told to create a token with **Zone → Analytics → Read** on one zone only. |
+| Cloudflare API tokens | `projects.credential_ciphertext` (+ `credential_key_id`) | AWS KMS `Encrypt`/`Decrypt` with our key ARN and the encryption context `{ purpose: 'waf-credential', projectId }`, so a ciphertext only decrypts for its own project (locally: AES-256-GCM with the same binding, refused in production). Plaintext exists only in worker/API memory. Never logged, never returned by the API. Users are told to create a token with **Zone → Analytics → Read** on one zone only. |
 | GitHub access | GitHub App installation | No stored user tokens. Short-lived installation tokens are minted per job. App permissions: Contents read, Metadata read, Issues read/write. |
 | Customer source code | In memory only | Only the matched handler file(s) are fetched, sent to the LLM, then discarded. Not persisted, except `code_refs` (file path + line numbers + short excerpt ≤ 20 lines). |
 | Attack events | `attack_events` | No client IPs. Query strings truncated to 2 KB. Pruned after 30 days. |

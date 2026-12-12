@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
+    "@aws-sdk/client-kms": "^3.1189.0",
     "@clerk/backend": "^3.39.0",
     "@wafgap/analyzer": "workspace:*",
     "@wafgap/cloudflare": "workspace:*",

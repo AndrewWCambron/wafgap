@@ -15,7 +15,7 @@ src/
   deps.ts             builds { db, cf, gh, llm, cipher, now } once per Lambda instance (module scope)
   db/                 kysely instance, generated types, repositories (snake ↔ camel mapping here)
   auth/               Clerk JWT verification → { userId }; requireProject()
-  crypto/             TokenCipher interface: KmsTokenCipher (prod), DevTokenCipher (local, refuses NODE_ENV=production)
+  crypto/             TokenCipher: KmsTokenCipher (prod), DevTokenCipher (local, refuses NODE_ENV=production); createTokenCipher(config); decryptingTokenSource(db, cipher) for jobs. Always pass { projectId }
   github/             App JWT, installation tokens, getFileAtRef, issues
   cloudflare/         wires createCloudflareClient (@wafgap/cloudflare: fetch, pagination, retries) with the decrypted token
   llm/                provider client implementing analyzer's interface
