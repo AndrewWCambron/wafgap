@@ -220,6 +220,26 @@ alter table attack_events        enable row level security;
 alter table scans                enable row level security;
 -- No policies on purpose: with RLS enabled and no policies, the anon/authenticated roles see nothing.
 
+-- Postgres grants EXECUTE on every new function to PUBLIC by default, and anon/authenticated
+-- inherit it: revoking from those roles alone doesn't remove it. Revoke from PUBLIC, now and for
+-- functions created later by this role. The default-privileges form must be global (no IN SCHEMA):
+-- a per-schema entry can only add grants, never remove the built-in PUBLIC one. The owner
+-- (postgres) keeps EXECUTE; so does service_role, which has its own explicit grant.
+-- Supabase additionally sets per-schema default privileges that grant EXECUTE on new functions in
+-- public to anon/authenticated; revoke those too.
+revoke execute on all functions in schema public from public;
+alter default privileges revoke execute on functions from public;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    alter default privileges in schema public revoke execute on functions from anon;
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'authenticated') then
+    alter default privileges in schema public revoke execute on functions from authenticated;
+  end if;
+end;
+$$;
+
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'anon') then
