@@ -93,7 +93,8 @@ test('buildAnalysisPrompt uses the nonce, numbers lines and neutralizes forged t
   assert.equal(p.user.match(/<\/untrusted_attack_data_abc123>/g)?.length, 1, 'only our real closing tag');
   assert.match(p.user, /1 \| const a = 1;/);
   assert.deepEqual(p.providedFiles, [{ path: 'src/search.ts', lineCount: 3 }]);
-  assert.equal((p.tool.input_schema as { type?: string }).type, 'object');
+  assert.ok(!('tool' in p), 'prompt carries no tool definition');
+  assert.doesNotMatch(p.system + p.user, /submit_verdict/);
 });
 
 test('validateVerdict downgrades bad evidence and malformed output', () => {
