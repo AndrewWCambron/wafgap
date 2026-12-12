@@ -92,7 +92,8 @@ tick (every 15 min, from EventBridge)
 
 poll_project(project_id)
   1. Decrypt the CF token (KMS). Read zone settings (maxDuration, maxPageSize, notOlderThan).
-  2. Page through firewallEventsAdaptive from the cursor (last_event_at) to now,
+  2. Page through firewallEventsAdaptive from the cursor (last_event_at) to now minus a 5 min
+     ingest lag (Cloudflare analytics arrive late; polling to "now" would skip them),
      within maxDuration-sized windows, filtered to the project's hostnames
      (clientRequestHTTPHost_in), source_in [firewallManaged, firewallCustom] and blocking actions. Stop after a time budget (~3 min, well under the
      5 min Lambda timeout): save the cursor and enqueue another poll_project to continue.

@@ -12,6 +12,7 @@ import {
   FIREWALL_EVENTS_QUERY,
   ZONE_SETTINGS_QUERY,
   ZoneSettingsSchema,
+  createCloudflareClient,
   firewallEventsVariables,
 } from '@wafgap/cloudflare';
 
@@ -119,3 +120,29 @@ const live = await gql(FIREWALL_EVENTS_QUERY, vars);
 console.log(`  errors: ${live.errors?.length ? live.errors.map((e) => e.message).join(' | ') : 'none'}`);
 const rows = live.data?.viewer?.zones?.[0]?.firewallEventsAdaptive;
 console.log(`  rows: ${Array.isArray(rows) ? rows.length : 'n/a'}`);
+
+console.log('== createCloudflareClient smoke test (whole retention window) ==');
+const client = createCloudflareClient({
+  token,
+  onWarning: (m) => console.log(`  warning: ${m}`),
+});
+const zoneSettings = await client.fetchZoneSettings(zoneTag);
+let pages = 0;
+let kept = 0;
+let dropped = 0;
+const sources = new Map<string, number>();
+for await (const page of client.fetchFirewallEvents({
+  zoneTag,
+  since: new Date(0), // clamped to notOlderThan
+  hostnames: ['test.wafgap.com', 'demo.wafgap.com'],
+  settings: zoneSettings,
+})) {
+  pages++;
+  kept += page.events.length;
+  dropped += page.dropped;
+  for (const e of page.events) sources.set(e.source, (sources.get(e.source) ?? 0) + 1);
+}
+// Counts only: no event data.
+console.log(`  pages: ${pages}, events: ${kept}, dropped off-host: ${dropped}`);
+for (const [src, n] of sources) console.log(`  source ${src}: ${n}`);
+

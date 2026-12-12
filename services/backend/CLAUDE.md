@@ -17,7 +17,7 @@ src/
   auth/               Clerk JWT verification → { userId }; requireProject()
   crypto/             TokenCipher interface: KmsTokenCipher (prod), DevTokenCipher (local, refuses NODE_ENV=production)
   github/             App JWT, installation tokens, getFileAtRef, issues
-  cloudflare/         client using @wafgap/cloudflare (fetch, pagination, retries)
+  cloudflare/         wires createCloudflareClient (@wafgap/cloudflare: fetch, pagination, retries) with the decrypted token
   llm/                provider client implementing analyzer's interface
   jobs/               pollProject.ts, analyzeFinding.ts, notify.ts, prune.ts, tick.ts
   api/                app.ts, lambda.ts, local.ts, routes/ (one file per resource)

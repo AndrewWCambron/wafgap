@@ -12,7 +12,7 @@ Work **one milestone at a time**, in order. Each milestone ends with something d
 
 ## M1 — Ingest locally (CLI, no web, no AWS)
 Goal: `pnpm --filter @wafgap/backend dev:poll -- --zone <id>` pulls real events into local Supabase.
-- [ ] `packages/cloudflare`: `fetchZoneSettings`, `fetchFirewallEvents` (paged, windowed by `maxDuration`), typed with zod, retries with backoff on 429/5xx
+- [x] `packages/cloudflare`: `fetchZoneSettings`, `fetchFirewallEvents` (paged, windowed by `maxDuration`), typed with zod, retries with backoff on 429/5xx
 - [x] Verify field names via introspection, then update `queries.ts`
 - [ ] `services/backend`: db client (Kysely + `kysely-codegen` types from the local DB)
 - [ ] `poll_project` job function (plain async function, runnable from a CLI script)
