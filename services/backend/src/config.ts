@@ -14,6 +14,8 @@ const ConfigSchema = z.object({
     .string()
     .refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres:// or postgresql:// URL')
     .refine((v) => URL.canParse(v), 'must be a valid URL'),
+  /** THREAT_MODEL T2: findings beyond this per project are stored but marked cap_reached. */
+  MAX_FINDINGS_PER_PROJECT: z.coerce.number().int().positive().default(100),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

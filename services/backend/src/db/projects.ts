@@ -1,0 +1,58 @@
+import type { Database } from './client.js';
+
+/** A project as jobs see it. Deliberately excludes the token ciphertext. */
+export interface Project {
+  id: string;
+  userId: string;
+  name: string;
+  cfZoneId: string;
+  hostnames: string[];
+  githubRepo: string;
+  githubInstallationId: number;
+  framework: string;
+  pollEnabled: boolean;
+  lastPolledAt: Date | null;
+  lastEventAt: Date | null;
+}
+
+/**
+ * Loads a project by id for background jobs, which run without a user.
+ * Route handlers must use requireProject(userId, projectId) instead (CLAUDE.md rule 2).
+ */
+export async function getProjectForJob(db: Database, id: string): Promise<Project | null> {
+  const row = await db
+    .selectFrom('projects')
+    .select([
+      'id', 'user_id', 'name', 'cf_zone_id', 'hostnames', 'github_repo', 'github_installation_id',
+      'framework', 'poll_enabled', 'last_polled_at', 'last_event_at',
+    ])
+    .where('id', '=', id)
+    .executeTakeFirst();
+  if (!row) return null;
+  return {
+    id: row.id,
+    userId: row.user_id,
+    name: row.name,
+    cfZoneId: row.cf_zone_id,
+    hostnames: row.hostnames,
+    githubRepo: row.github_repo,
+    githubInstallationId: row.github_installation_id,
+    framework: row.framework,
+    pollEnabled: row.poll_enabled,
+    lastPolledAt: row.last_polled_at,
+    lastEventAt: row.last_event_at,
+  };
+}
+
+/** Moves the ingest cursor forward only: concurrent or replayed polls can't move it back. */
+export async function advanceCursor(db: Database, projectId: string, cursor: Date): Promise<void> {
+  await db
+    .updateTable('projects')
+    .set((eb) => ({ last_event_at: eb.fn('greatest', [eb.ref('last_event_at'), eb.val(cursor)]) }))
+    .where('id', '=', projectId)
+    .execute();
+}
+
+export async function markPolled(db: Database, projectId: string, at: Date): Promise<void> {
+  await db.updateTable('projects').set({ last_polled_at: at }).where('id', '=', projectId).execute();
+}
