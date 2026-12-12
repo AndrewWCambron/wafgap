@@ -4,19 +4,28 @@
  * and prints the exposed packages with the version that fixes them.
  *
  *   pnpm --filter @wafgap/backend dev:deps -- --repo /abs/path CVE-2025-43864 [GHSA-... ...]
+ *   pnpm --filter @wafgap/backend dev:deps -- --repo /abs/path --project <id>
+ *
+ * With --project, checks that project's dependency findings that need it (never checked, stale,
+ * or another commit) and saves the results to the LOCAL database (refuses any other).
  */
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { findExposures, parseLockfile, type InstalledPackage } from '@wafgap/analyzer';
-import { createOsvClient } from '@wafgap/osv';
+import { findExposures, parseLockfile, summarizeDependencyCheck, type InstalledPackage } from '@wafgap/analyzer';
+import { createOsvClient, OsvApiError } from '@wafgap/osv';
+import { loadConfig } from '../config.js';
+import { createDb } from '../db/client.js';
+import { listDependencyFindingsToCheck, recordDependencyCheck } from '../db/dependencyFindings.js';
+import { isLocalDatabaseUrl } from './dev-project.js';
 import { readRepoLockfiles } from './read-repo.js';
 
 const { values, positionals } = parseArgs({
   args: process.argv.slice(2).filter((a) => a !== '--'),
-  options: { repo: { type: 'string' } },
+  options: { repo: { type: 'string' }, project: { type: 'string' } },
   allowPositionals: true,
 });
-if (!values.repo || positionals.length === 0) {
-  console.error('Usage: dev:deps -- --repo <abs path> <CVE or GHSA id> [...]');
+if (!values.repo || (positionals.length === 0) === !values.project) {
+  console.error('Usage: dev:deps -- --repo <abs path> (<CVE or GHSA id> [...] | --project <id>)');
   process.exit(2);
 }
 
@@ -27,14 +36,48 @@ if (files.length === 0) {
   process.exit(0);
 }
 const installed: InstalledPackage[] = [];
-for (const f of files) {
-  const r = parseLockfile(f.path, f.content);
+const lockfiles = files.map((f) => parseLockfile(f.path, f.content));
+for (const [i, f] of files.entries()) {
+  const r = lockfiles[i]!;
   console.log(`${f.path}: ${r.kind ?? '?'}, ${r.packages.length} packages`);
   for (const w of r.warnings) console.log(`  warning: ${w}`);
   installed.push(...r.packages);
 }
 
 const osv = createOsvClient();
+
+if (values.project) {
+  try {
+    process.loadEnvFile(fileURLToPath(new URL('../../../../.env', import.meta.url)));
+  } catch {
+    console.error('Could not load the repo-root .env file.');
+    process.exit(1);
+  }
+  const config = loadConfig();
+  if (!isLocalDatabaseUrl(config.DATABASE_URL)) {
+    console.error('dev:deps --project only writes to the local database.');
+    process.exit(1);
+  }
+  const { db, destroy } = createDb(config.DATABASE_URL);
+  try {
+    const now = new Date();
+    const todo = await listDependencyFindingsToCheck(db, values.project, { now, commitSha: null });
+    console.log(`\n${todo.length} dependency findings to check`);
+    for (const f of todo) {
+      const lookup = await osv.getVulnPackages(f.vulnId).catch((err: unknown) => ({
+        error: err instanceof OsvApiError ? err.kind : 'unknown',
+      }));
+      const check = summarizeDependencyCheck(lookup, lockfiles);
+      await recordDependencyCheck(db, values.project, f.id, check, { now, commitSha: null });
+      const fixes = check.exposures.map((e) => `${e.name}@${e.installedVersion} -> ${e.fixedIn ?? 'no fix'}`);
+      console.log(`  ${f.vulnId}: ${check.exposure}${fixes.length ? ` (${fixes.join(', ')})` : ''}`);
+    }
+  } finally {
+    await destroy();
+  }
+  process.exit(0);
+}
+
 let failed = false;
 for (const id of positionals) {
   try {

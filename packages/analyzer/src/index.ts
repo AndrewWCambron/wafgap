@@ -11,3 +11,4 @@ export * from './vuln-ids.js';
 export * from './deps/semver.js';
 export * from './deps/lockfiles.js';
 export * from './deps/match.js';
+export * from './deps/check.js';

@@ -3,7 +3,7 @@
  * Deterministic code gates (CLAUDE.md rule 4): classification and route matching never
  * depend on an LLM.
  */
-import { classifyAttack, matchRoute, type RouteDef } from '@wafgap/analyzer';
+import { classifyAttack, extractVulnIds, matchRoute, type RouteDef } from '@wafgap/analyzer';
 import { sanitizeEvent, type FirewallEventNode } from '@wafgap/cloudflare';
 import type { AttackClass } from '@wafgap/shared';
 
@@ -82,6 +82,42 @@ export function aggregateFindings(
       out.set(key, { ...e.finding, count: 1, firstSeen: e.occurredAt, lastSeen: e.occurredAt });
     } else {
       agg.count++;
+      if (e.occurredAt < agg.firstSeen) agg.firstSeen = e.occurredAt;
+      if (e.occurredAt > agg.lastSeen) agg.lastSeen = e.occurredAt;
+    }
+  }
+  return out;
+}
+
+export interface DependencyAggregate {
+  vulnId: string;
+  ruleIds: string[];
+  count: number;
+  firstSeen: Date;
+  lastSeen: Date;
+}
+
+/** Only Cloudflare managed rules name vulnerabilities; custom rule names are user free text. */
+export const DEPENDENCY_SOURCES = new Set(['firewallManaged']);
+
+/**
+ * Groups events by the CVE/GHSA IDs their managed-rule description names (deterministic,
+ * extractVulnIds). An event naming two IDs counts toward both.
+ */
+export function aggregateDependencyFindings(
+  events: readonly Pick<PreparedEvent, 'source' | 'ruleId' | 'ruleDescription' | 'occurredAt'>[],
+): Map<string, DependencyAggregate> {
+  const out = new Map<string, DependencyAggregate>();
+  for (const e of events) {
+    if (!DEPENDENCY_SOURCES.has(e.source)) continue;
+    for (const { id } of extractVulnIds(e.ruleDescription)) {
+      let agg = out.get(id);
+      if (!agg) {
+        agg = { vulnId: id, ruleIds: [], count: 0, firstSeen: e.occurredAt, lastSeen: e.occurredAt };
+        out.set(id, agg);
+      }
+      agg.count++;
+      if (e.ruleId && !agg.ruleIds.includes(e.ruleId)) agg.ruleIds.push(e.ruleId);
       if (e.occurredAt < agg.firstSeen) agg.firstSeen = e.occurredAt;
       if (e.occurredAt > agg.lastSeen) agg.lastSeen = e.occurredAt;
     }

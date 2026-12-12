@@ -81,7 +81,7 @@ Free-plan users mostly see managed-rule CVE events: the Free Managed Ruleset tar
 ## Finding types
 
 1. **Code exposure** (current design): route × method × attack class. The LLM reads the route handler's code and judges whether it would handle the attack without the WAF.
-2. **Dependency exposure** (*M2.5, in progress*): a managed rule that names a CVE or GHSA ID (`extractVulnIds`) → look up the affected package versions (`@wafgap/osv`: `GET /v1/vulns/{id}`, then its `aliases` one hop, because a CVE record usually carries only git ranges and the package ranges live in its GHSA record; "not found" means closed-source, so no dependency exposure) → compare with the versions in the repo's lockfiles (`parseLockfile`: package-lock v1–v3, pnpm-lock v6/v9, yarn v1 and berry; `findExposures` evaluates OSV ranges with our own semver ordering, npm ecosystem only, and reports the smallest fixed version on the installed release line) → "The WAF is your only protection; upgrade X to Y". Mostly deterministic, no LLM. Its schema is designed when M2.5 starts.
+2. **Dependency exposure** (M2.5): a managed rule that names a CVE or GHSA ID (`extractVulnIds`) → look up the affected package versions (`@wafgap/osv`: `GET /v1/vulns/{id}`, then its `aliases` one hop, because a CVE record usually carries only git ranges and the package ranges live in its GHSA record; "not found" means closed-source, so no dependency exposure) → compare with the versions in the repo's lockfiles (`parseLockfile`: package-lock v1–v3, pnpm-lock v6/v9, yarn v1 and berry; `findExposures` evaluates OSV ranges with our own semver ordering, npm ecosystem only, and reports the smallest fixed version on the installed release line) → "The WAF is your only protection; upgrade X to Y". Fully deterministic, no LLM. Stored in `dependency_findings`, one row per (project, CVE/GHSA ID), separate from `findings`. `poll_project` creates and counts them from managed-rule events only (custom rule names are user text); an event naming two IDs counts toward both; `rule_ids` records which rules named the ID, and its events are listed with `rule_id = any(rule_ids)`. `summarizeDependencyCheck` turns the OSV lookup + lockfiles into `exposure`: `exposed`, `not_exposed`, `not_in_osv`, `no_npm_packages`, `no_lockfile` or `error`. A finding is re-checked when never checked, when its OSV data is older than 24 h, or when the default branch has a new commit. The check job (lockfiles from GitHub) arrives with the GitHub App in M3; locally, `dev:deps --project` runs it on a checkout.
 
 ## Job flow
 
@@ -110,6 +110,9 @@ poll_project(project_id)
      nothing; a failed page rolls back whole. Findings past MAX_FINDINGS_PER_PROJECT (100)
      are still created but get verdict 'unclear' + analysis_note 'cap_reached' (THREAT_MODEL T2).
      Each run records a scans row (counts; on failure a redacted error).
+     The same transaction upserts dependency_findings from the CVE/GHSA IDs that the inserted
+     managed-rule events name (extractVulnIds), with the same counting rules and cap
+     (check_note 'cap_reached').
   6. Enqueue analyze_finding for findings that are new, or whose handler file
      changed (new commit SHA), and that are under the daily analysis cap.
 

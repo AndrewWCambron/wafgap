@@ -6,11 +6,12 @@ import type { RouteDef } from '@wafgap/analyzer';
 import type { CloudflareClient } from '@wafgap/cloudflare';
 import type { Database } from '../db/client.js';
 import { insertEvents, linkEventsToFinding } from '../db/events.js';
+import { upsertDependencyFindings } from '../db/dependencyFindings.js';
 import { upsertFindings } from '../db/findings.js';
 import { advanceCursor, getProjectForJob, markPolled, type Project } from '../db/projects.js';
 import { createScan, finishScan, type ScanTrigger } from '../db/scans.js';
 import { NotFoundError } from '../errors.js';
-import { aggregateFindings, findingKeyString, prepareEvents } from './ingest.js';
+import { aggregateDependencyFindings, aggregateFindings, findingKeyString, prepareEvents } from './ingest.js';
 
 export interface PollDeps {
   db: Database;
@@ -33,6 +34,8 @@ export interface PollResult {
   eventsFetched: number;
   eventsInserted: number;
   findingsTouched: number;
+  /** Dependency findings (CVE/GHSA IDs) created or updated. */
+  dependencyFindingsTouched: number;
   droppedOffHost: number;
   cursor: Date | null;
 }
@@ -58,6 +61,7 @@ export async function pollProject(
   const scanId = await createScan(db, project.id, opts.trigger ?? 'manual', startedAt);
   const totals = { eventsFetched: 0, eventsInserted: 0, droppedOffHost: 0 };
   const touched = new Set<string>();
+  const depTouched = new Set<string>();
   let cursor: Date | null = project.lastEventAt;
   let token = '';
 
@@ -97,11 +101,17 @@ export async function pollProject(
             .map((f) => f.id);
           await linkEventsToFinding(trx, findingId, eventIds);
         }
+
+        // Dependency exposure (M2.5): CVE/GHSA IDs named by managed rules, same fresh rows only.
+        const depAggregates = aggregateDependencyFindings(fresh.map((f) => f.event));
+        const depIds = await upsertDependencyFindings(trx, project.id, [...depAggregates.values()], deps.maxFindings);
+
         await advanceCursor(trx, project.id, page.cursor);
-        return { inserted: inserted.length, findingIds: [...findingIds.values()] };
+        return { inserted: inserted.length, findingIds: [...findingIds.values()], dependencyFindingIds: [...depIds.values()] };
       });
       totals.eventsInserted += committed.inserted;
       for (const id of committed.findingIds) touched.add(id);
+      for (const id of committed.dependencyFindingIds) depTouched.add(id);
       cursor = page.cursor;
 
       if (now().getTime() - startedAt.getTime() >= budgetMs) {
@@ -119,8 +129,9 @@ export async function pollProject(
       findingsTouched: touched.size,
       finishedAt,
     });
-    log('poll_project finished', { projectId: project.id, scanId, done, ...totals, findingsTouched: touched.size });
-    return { scanId, done, ...totals, findingsTouched: touched.size, cursor };
+    const counts = { findingsTouched: touched.size, dependencyFindingsTouched: depTouched.size };
+    log('poll_project finished', { projectId: project.id, scanId, done, ...totals, ...counts });
+    return { scanId, done, ...totals, ...counts, cursor };
   } catch (err) {
     const error = safeErrorText(err, token);
     await finishScan(db, scanId, {

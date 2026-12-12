@@ -46,6 +46,28 @@ export interface AttackEvents {
   user_agent: string | null;
 }
 
+export interface DependencyFindings {
+  advisory_ids: Generated<string[]>;
+  check_note: string | null;
+  checked_at: Timestamp | null;
+  checked_commit_sha: string | null;
+  created_at: Generated<Timestamp>;
+  event_count: Generated<number>;
+  exposure: string | null;
+  exposures: Generated<Json>;
+  first_seen: Timestamp;
+  github_issue_number: number | null;
+  id: Generated<string>;
+  last_seen: Timestamp;
+  notified_at: Timestamp | null;
+  osv_summary: string | null;
+  project_id: string;
+  rule_ids: Generated<string[]>;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  vuln_id: string;
+}
+
 export interface Findings {
   analysis_note: string | null;
   analyzed_at: Timestamp | null;
@@ -132,6 +154,7 @@ export interface Users {
 
 export interface DB {
   attack_events: AttackEvents;
+  dependency_findings: DependencyFindings;
   findings: Findings;
   github_installations: GithubInstallations;
   projects: Projects;
