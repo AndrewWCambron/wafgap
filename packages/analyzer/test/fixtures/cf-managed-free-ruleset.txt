@@ -1,0 +1,49 @@
+Anomaly - Embedded Application Request
+Atlassian Confluence - Code Injection - CVE:CVE-2022-26134
+Atlassian Confluence - Privilege Escalation - CVE:CVE-2023-22515
+Generic Rules - Authentication Bypass
+Log4j Headers
+Log4j URI
+Microsoft ASP.NET - Code Injection - CVE:CVE-2026-142748
+Microsoft ASP.NET - Code Injection - CVE:CVE-2026-142748 - 2
+Microsoft HTTP.sys - Information Disclosure - CVE:CVE-2026-145705
+Microsoft HTTP.sys - Information Disclosure - CVE:CVE-2026-145705 - 2
+Microsoft IIS - Auth Bypass - CVE:CVE-2026-105519
+PHP Remote Code Execution Attack (CVE-2026-109618, CVE-2026-109619)
+PHP Remote Code Execution Attack (CVE-2026-109618, CVE-2026-109619) #2
+PHP Remote Code Execution Attack (CVE-2026-109618, CVE-2026-109619) #3
+PHP Remote Code Execution Attack (CVE-2026-109618, CVE-2026-109619) #4
+PHP Remote Code Execution Attack (CVE-2026-109618, CVE-2026-109619) #5
+PHP Remote Code Execution Attack (CVE-2026-109618, CVE-2026-109619) #7
+PHP Remote Code Execution Attack (CVE-2026-109618, CVE-2026-109619, CVE-2026-115560, CVE-2026-126714) #6
+Rails - Arbitrary File Read & RCE - CVE:CVE-2026-66066
+React - Leaking Server Functions - CVE:CVE-2025-55183
+React - RCE - CVE:CVE-2025-55182
+React - Remote Code Execution - CVE:CVE-2025-55182 - 2
+React Router - Router and Remix Vulnerability - CVE:CVE-2025-43864, CVE:CVE-2025-43865
+Ruby - Heap Overflow - CVE:CVE-2026-132825
+Ruby - Integer Overflow - GHSA-87fm-7w84-j2px
+Ruby - Regexp Character Class Intersection - GHSA-7x2q-68qv-6p8x
+Ruby - Regexp Compiled Program Size - GHSA-3p8q-wmhx-vm2w
+Shellshock
+Validate Headers
+Wordpress - Broken Access Control
+Wordpress - Broken Access Control - CVE:CVE-2018-12895
+Wordpress - Broken Access Control - Update Script
+Wordpress - Broken Access Control, File Inclusion
+Wordpress - Code Injection, File Inclusion - CVE:CVE-2019-8943, CVE:CVE-2019-8942
+Wordpress - Command Injection
+Wordpress - Remote Code Execution - CVE:CVE-2026-63030
+Wordpress - Remote Code Execution - CVE:CVE-2026-65640
+Wordpress - SQL Injection - CVE:CVE-2026-60137
+Wordpress - SQLi - CVE:CVE-2015-2213
+Wordpress - XSS
+Wordpress - XSS - CVE:CVE-2026-64638
+Wordpress:Plugin:Easy WP SMTP - Deserialization
+Wordpress:Plugin:Gravity Forms - Code Injection
+Wordpress:Plugin:Mailport - Code Injection - CVE:CVE-2014-4725
+Wordpress:Plugin:Revolution Slider - Code Injection - CVE:CVE-2014-9735
+Wordpress:Plugin:W3 Total Cache, Wordpress:Plugin:WP Super Cache - Code Injection - CVE:CVE-2013-2010
+Wordpress:Plugin:Yoast SEO - SQLi - CVE:CVE-2015-2292
+Wordpress:Plugin:Yuzo Related Posts - XSS - CVE:CVE-2019-11869
+Wordpress:Theme:TwentyFifteen - XSS
