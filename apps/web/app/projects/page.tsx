@@ -9,7 +9,12 @@ import { ErrorNote, Loading } from "../components";
 export default function ProjectsPage() {
   return (
     <section className="space-y-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
+        <Link href="/projects/new" className="rounded bg-zinc-900 px-4 py-2 text-sm text-white hover:bg-zinc-700">
+          New project
+        </Link>
+      </div>
       <Suspense fallback={<Loading />}>
         <ProjectList />
       </Suspense>
@@ -30,8 +35,8 @@ async function ProjectList() {
       <div className="rounded border border-dashed border-zinc-300 bg-white p-8 text-sm text-zinc-600">
         <p>No projects yet.</p>
         <p className="mt-2">
-          Start by <Link href="/github" className="underline">connecting GitHub</Link>. Creating a project from the
-          dashboard arrives in the next step.
+          <Link href="/projects/new" className="underline">Create one</Link>: you&apos;ll need the GitHub App installed on
+          the repository and a Cloudflare API token with Zone → Analytics → Read.
         </p>
       </div>
     );
@@ -50,7 +55,9 @@ async function ProjectList() {
       <tbody>
         {projects.map((p) => (
           <tr key={p.id} className="border-b border-zinc-100">
-            <td className="px-3 py-2 font-medium">{p.name}</td>
+            <td className="px-3 py-2 font-medium">
+              <Link href={`/projects/${p.id}`} className="hover:underline">{p.name}</Link>
+            </td>
             <td className="px-3 py-2 font-mono text-xs">{p.githubRepo}</td>
             <td className="px-3 py-2 font-mono text-xs">{p.hostnames.join(", ")}</td>
             <td className="px-3 py-2">{p.pollEnabled ? "on" : "paused"}</td>

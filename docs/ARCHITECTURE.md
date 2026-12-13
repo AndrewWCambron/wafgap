@@ -161,6 +161,7 @@ GET    /projects/:id/findings?cursor&limit&verdict&status&path
 PATCH  /projects/:id/findings/:fid       { status: 'open'|'fixed'|'false_positive'|'ignored' }
 GET    /projects/:id/dependency-findings?cursor&limit&exposure&status
 PATCH  /projects/:id/dependency-findings/:fid   { status }
+POST   /cloudflare/check                 { zoneId, apiToken } → { ok: true } or the same 400s as POST /projects; stores nothing; 10/min per user
 POST   /github/webhook                   GitHub App webhook (installation events), HMAC verified; public
 POST   /github/authorize-url             { url }: GitHub sign-in with a signed, user-bound state + PKCE
 POST   /github/installations             { code, state } → { linked, skipped, truncated }

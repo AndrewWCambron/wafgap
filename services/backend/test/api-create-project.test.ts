@@ -220,3 +220,32 @@ test('pollProject with a scanId claims it once; a replay is a no-op', async () =
   const row = await db.selectFrom('scans').select('status').where('id', '=', scan.id).executeTakeFirstOrThrow();
   assert.equal(row.status, 'succeeded');
 });
+
+test('POST /cloudflare/check: same verdicts as create, stores nothing, rate-limited per user, token never echoed', async () => {
+  const alice = await seedUser(db, users);
+  const bob = await seedUser(db, users);
+  const { app, logs, cfTokens } = setup();
+  const check = (u: SeededUser, payload: unknown) => app.inject({ method: 'POST', url: '/cloudflare/check', headers: u.headers, payload: payload as object });
+
+  const ok = await check(alice, { zoneId: ZONE, apiToken: CF_TOKEN });
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.deepEqual(ok.json(), { ok: true });
+  const rejected = await check(alice, { zoneId: ZONE, apiToken: `${CF_TOKEN}_rejected` });
+  assert.equal(rejected.statusCode, 400);
+  assert.match(rejected.json().error.message, /rejected the token/);
+  assert.equal((await check(alice, { zoneId: ZONE, apiToken: `${CF_TOKEN}_disabled` })).json().error.message, "cloudflare.zoneId: this zone's plan does not include firewall event analytics");
+  assert.equal((await check(alice, { zoneId: ZONE, apiToken: CF_TOKEN, extra: 1 })).statusCode, 400);
+  assert.equal((await check(alice, { zoneId: 'nope', apiToken: CF_TOKEN })).statusCode, 400);
+  assert.equal(cfTokens.length, 3, 'invalid bodies never reach Cloudflare');
+
+  // 10 per minute per user: 3 counted above (invalid bodies are rejected before the limiter)
+  const more = await Promise.all(Array.from({ length: 9 }, () => check(alice, { zoneId: ZONE, apiToken: CF_TOKEN })));
+  assert.deepEqual(more.map((r) => r.statusCode).sort(), [...Array(7).fill(200), 429, 429]);
+  const limited = more.find((r) => r.statusCode === 429)!;
+  assert.equal(limited.json().error.code, 'rate_limited');
+  assert.ok(Number(limited.headers['retry-after']) >= 1);
+  assert.equal((await check(bob, { zoneId: ZONE, apiToken: CF_TOKEN })).statusCode, 200, 'per user');
+  assert.equal(await projectCount(alice.userId), 0, 'stores nothing');
+  assert.ok(!(logs.join('\n') + rejected.body).includes(CF_TOKEN));
+  assert.equal((await app.inject({ method: 'POST', url: '/cloudflare/check', payload: { zoneId: ZONE, apiToken: CF_TOKEN } })).statusCode, 401);
+});

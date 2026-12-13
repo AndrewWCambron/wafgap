@@ -9,6 +9,8 @@ const eslintConfig = defineConfig([
     rules: {
       // Attack data (paths, queries, user agents, LLM reasoning) is attacker-controlled: render as text only.
       "react/no-danger": "error",
+      // Server action signatures are fixed (prevState, formData): a leading _ marks an unused one.
+      "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
     },
   },
   // Override default ignores of eslint-config-next.

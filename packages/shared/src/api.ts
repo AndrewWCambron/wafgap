@@ -228,18 +228,24 @@ export const GITHUB_REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 const HostnameSchema = z.string().trim().toLowerCase().max(253).regex(HOSTNAME_RE, 'must be a hostname such as app.example.com (no scheme, path, port or wildcard)');
 
+/** The Cloudflare part of POST /projects; also the body of POST /cloudflare/check. */
+export const CloudflareCredentialsSchema = z.strictObject({
+  zoneId: z.string().regex(/^[0-9a-f]{32}$/, 'must be the 32-character zone ID'),
+  /** Write-only. Encrypted before it is stored; never returned or logged. */
+  apiToken: z.string().regex(/^\S{20,200}$/, 'must be a Cloudflare API token'),
+});
+
 const CloudflareProjectBodySchema = z.strictObject({
   name: z.string().trim().min(1).max(100),
   githubInstallationId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   githubRepo: z.string().max(200).regex(GITHUB_REPO_RE, 'must be owner/name').refine((v) => v.split('/').every((p) => p !== '.' && p !== '..'), 'must be owner/name'),
   hostnames: z.array(HostnameSchema).min(1).max(20).refine((hs) => new Set(hs).size === hs.length, 'must not repeat'),
   provider: z.literal('cloudflare'),
-  cloudflare: z.strictObject({
-    zoneId: z.string().regex(/^[0-9a-f]{32}$/, 'must be the 32-character zone ID'),
-    /** Write-only. Encrypted before it is stored; never returned or logged. */
-    apiToken: z.string().regex(/^\S{20,200}$/, 'must be a Cloudflare API token'),
-  }),
+  cloudflare: CloudflareCredentialsSchema,
 });
 
 export const CreateProjectBodySchema = z.discriminatedUnion('provider', [CloudflareProjectBodySchema]);
 export type CreateProjectBody = z.infer<typeof CreateProjectBodySchema>;
+
+export const CloudflareCheckBodySchema = CloudflareCredentialsSchema;
+export const CloudflareCheckResponseSchema = z.object({ ok: z.literal(true) });

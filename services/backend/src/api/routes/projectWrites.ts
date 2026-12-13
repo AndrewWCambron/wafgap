@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { CreateProjectBodySchema, ScanSchema } from '@wafgap/shared';
+import { CloudflareCheckBodySchema, CloudflareCheckResponseSchema, CreateProjectBodySchema, ScanSchema } from '@wafgap/shared';
 import { CloudflareApiError, type CloudflareClient } from '@wafgap/cloudflare';
 import { requireProject } from '../../auth/requireProject.js';
 import type { TokenCipher } from '../../crypto/cipher.js';
@@ -13,7 +13,7 @@ import type { Database } from '../../db/client.js';
 import { getInstallationForUser } from '../../db/githubInstallations.js';
 import { countProjectsForUser, insertProject, MAX_PROJECTS_PER_USER } from '../../db/projects.js';
 import { requestManualScan } from '../../db/scans.js';
-import { ConflictError, NotFoundError, UpstreamError, ValidationError } from '../../errors.js';
+import { ConflictError, NotFoundError, RateLimitedError, UpstreamError, ValidationError } from '../../errors.js';
 import { GitHubApiError, type GitHubClient } from '../../github/client.js';
 import type { JobQueue } from '../../jobs/queue.js';
 import { projectDto, scanDto } from '../dto.js';
@@ -44,8 +44,44 @@ async function checkCloudflareToken(cf: CloudflareClient, zoneId: string): Promi
   }
 }
 
-export function projectWriteRoutes(app: FastifyInstance, deps: { db: Database; github: GitHubClient; writes: ProjectWriteDeps }): void {
+/** "Test connection" lets a user try tokens against Cloudflare: 10 per minute per user. */
+export const CLOUDFLARE_CHECKS_PER_MINUTE = 10;
+
+/**
+ * Fixed one-minute windows per user, in memory. Per API instance: in Lambda each warm instance
+ * counts separately, and reserved concurrency (5) bounds the total (DECISIONS #38).
+ */
+export function perUserLimiter(limit: number, windowMs: number, now: () => number = Date.now) {
+  const windows = new Map<string, { start: number; count: number }>();
+  return (userId: string): number | null => {
+    const t = now();
+    if (windows.size > 10_000) for (const [k, w] of windows) if (t - w.start >= windowMs) windows.delete(k);
+    const w = windows.get(userId);
+    if (!w || t - w.start >= windowMs) {
+      windows.set(userId, { start: t, count: 1 });
+      return null;
+    }
+    if (w.count >= limit) return (w.start + windowMs - t) / 1000;
+    w.count++;
+    return null;
+  };
+}
+
+export function projectWriteRoutes(
+  app: FastifyInstance,
+  deps: { db: Database; github: GitHubClient; writes: ProjectWriteDeps; now?: () => number },
+): void {
   const { db, github, writes } = deps;
+  const checkLimit = perUserLimiter(CLOUDFLARE_CHECKS_PER_MINUTE, 60_000, deps.now);
+
+  /** Same checks and messages as POST /projects; stores nothing. */
+  app.post('/cloudflare/check', async (req) => {
+    const body = parse(CloudflareCheckBodySchema, req.body);
+    const wait = checkLimit(req.auth!.userId);
+    if (wait !== null) throw new RateLimitedError(`At most ${CLOUDFLARE_CHECKS_PER_MINUTE} connection tests per minute.`, wait);
+    await checkCloudflareToken(writes.createCfClient(body.apiToken), body.zoneId);
+    return CloudflareCheckResponseSchema.parse({ ok: true });
+  });
 
   app.post('/projects', async (req, reply) => {
     const userId = req.auth!.userId;
