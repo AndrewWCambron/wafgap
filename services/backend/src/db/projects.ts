@@ -15,8 +15,12 @@ export interface Project {
   githubInstallationId: number;
   framework: string;
   pollEnabled: boolean;
+  githubDefaultBranch: string;
+  /** Write-only through the API (responses only say whether it is set). Used by notify. */
+  slackWebhookUrl: string | null;
   lastPolledAt: Date | null;
   lastEventAt: Date | null;
+  createdAt: Date;
 }
 
 /**
@@ -31,7 +35,8 @@ export async function getProjectForJob(db: Database, id: string): Promise<Projec
 /** Never the credential columns: they stay in the DB until a job decrypts them. */
 export const PROJECT_COLUMNS = [
   'id', 'user_id', 'name', 'provider', 'cf_zone_id', 'hostnames', 'github_repo', 'github_installation_id',
-  'framework', 'poll_enabled', 'last_polled_at', 'last_event_at',
+  'framework', 'poll_enabled', 'github_default_branch', 'slack_webhook_url', 'last_polled_at', 'last_event_at',
+  'created_at',
 ] as const;
 
 type ProjectRow = Pick<Selectable<Projects>, (typeof PROJECT_COLUMNS)[number]>;
@@ -48,8 +53,11 @@ export function toProject(row: ProjectRow): Project {
     githubInstallationId: row.github_installation_id,
     framework: row.framework,
     pollEnabled: row.poll_enabled,
+    githubDefaultBranch: row.github_default_branch,
+    slackWebhookUrl: row.slack_webhook_url,
     lastPolledAt: row.last_polled_at,
     lastEventAt: row.last_event_at,
+    createdAt: row.created_at,
   };
 }
 
@@ -80,4 +88,47 @@ export async function getProjectCredential(
     .where('id', '=', projectId)
     .executeTakeFirst();
   return row ? { ciphertext: row.credential_ciphertext, keyId: row.credential_key_id } : null;
+}
+
+export const MAX_PROJECTS_LISTED = 100;
+
+/** The user's projects, newest first. Scoped by user_id: the list equivalent of requireProject. */
+export async function listProjectsForUser(db: Database, userId: string): Promise<Project[]> {
+  const rows = await db
+    .selectFrom('projects')
+    .select(PROJECT_COLUMNS)
+    .where('user_id', '=', userId)
+    .orderBy('created_at', 'desc')
+    .orderBy('id', 'desc')
+    .limit(MAX_PROJECTS_LISTED)
+    .execute();
+  return rows.map(toProject);
+}
+
+export interface ProjectPatch {
+  name?: string;
+  pollEnabled?: boolean;
+  slackWebhookUrl?: string | null;
+}
+
+/** Call only with a project already loaded through requireProject; still scoped by user. */
+export async function updateProject(db: Database, userId: string, projectId: string, patch: ProjectPatch): Promise<Project | null> {
+  const row = await db
+    .updateTable('projects')
+    .set({
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.pollEnabled !== undefined ? { poll_enabled: patch.pollEnabled } : {}),
+      ...(patch.slackWebhookUrl !== undefined ? { slack_webhook_url: patch.slackWebhookUrl } : {}),
+    })
+    .where('id', '=', projectId)
+    .where('user_id', '=', userId)
+    .returning(PROJECT_COLUMNS)
+    .executeTakeFirst();
+  return row ? toProject(row) : null;
+}
+
+/** Deletes the project; its events, findings, scans and encrypted credential cascade. */
+export async function deleteProject(db: Database, userId: string, projectId: string): Promise<boolean> {
+  const r = await db.deleteFrom('projects').where('id', '=', projectId).where('user_id', '=', userId).executeTakeFirst();
+  return Number(r.numDeletedRows) === 1;
 }

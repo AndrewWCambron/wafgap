@@ -142,7 +142,7 @@ prune (daily)
 
 ## Pagination (our API)
 
-Cursor-based on `(occurred_at DESC, id DESC)` for events and `(last_seen DESC, id DESC)` for findings. The cursor is an opaque base64url JSON. Never use OFFSET.
+Cursor-based on `(occurred_at DESC, id DESC)` for events, `(last_seen DESC, id DESC)` for findings and dependency findings, `(created_at DESC, id DESC)` for scans. The cursor is an opaque base64url JSON whose timestamp is Postgres's own text form (microseconds; a JS `Date` would truncate to milliseconds and skip rows). `limit` 1–100, default 50. Never use OFFSET.
 
 ## API surface (v1)
 
@@ -159,9 +159,15 @@ GET    /projects/:id/scans?cursor&limit
 GET    /projects/:id/events?cursor&limit&path&attackClass&since&until
 GET    /projects/:id/findings?cursor&limit&verdict&status&path
 PATCH  /projects/:id/findings/:fid       { status: 'open'|'fixed'|'false_positive'|'ignored' }
+GET    /projects/:id/dependency-findings?cursor&limit&exposure&status
+PATCH  /projects/:id/dependency-findings/:fid   { status }
 POST   /github/webhook                   GitHub App webhook (installation events), HMAC verified
 GET    /github/setup                     GitHub App post-install redirect; links installation to user
 ```
+
+Request and response schemas live in `packages/shared/src/api.ts`; handlers parse every response through them, so no column leaks by accident. Responses never include the credential columns or the raw Cloudflare node. **The Slack webhook URL is write-only**: anyone holding it can post to the channel, so responses only carry `slackWebhookConfigured`. **Event paths, queries, user agents and rule descriptions are attacker-controlled**: the API returns them as plain JSON strings, and the dashboard must render them as text, never as HTML.
+
+`POST /projects` and `POST /projects/:id/scans` come after the GitHub App item: creating a project must check that the user's installation can see the repo and that the token can read the zone; manual scans need the queue.
 
 `provider` + a provider-specific object: the body is a discriminated union on `provider` (only `cloudflare` today), so another WAF can be added without breaking clients (DECISIONS #29). In the DB, `projects.provider`, `credential_ciphertext`/`credential_key_id` and `attack_events.request_id` are provider-neutral; `cf_zone_id` stays Cloudflare-specific.
 

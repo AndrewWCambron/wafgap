@@ -10,6 +10,7 @@ import { bearerToken, type SessionVerifier } from '../auth/verify.js';
 import { registerErrorHandlers } from './errors.js';
 import { healthRoutes } from './routes/health.js';
 import { meRoutes } from './routes/me.js';
+import { projectRoutes } from './routes/projects.js';
 
 export interface AuthContext {
   /** Our users.id. */
@@ -84,5 +85,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerErrorHandlers(app);
   healthRoutes(app);
   meRoutes(app, deps);
+  projectRoutes(app, deps);
   return app;
 }
