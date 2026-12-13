@@ -14,7 +14,8 @@
     "eval:demo": "tsx src/cli/eval-demo.ts",
     "dev:osv": "tsx src/cli/dev-osv.ts",
     "dev:deps": "tsx src/cli/dev-deps.ts",
-    "dev:api": "tsx src/api/local.ts"
+    "dev:api": "tsx src/api/local.ts",
+    "dev:github": "tsx src/cli/dev-github.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

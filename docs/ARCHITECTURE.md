@@ -161,9 +161,16 @@ GET    /projects/:id/findings?cursor&limit&verdict&status&path
 PATCH  /projects/:id/findings/:fid       { status: 'open'|'fixed'|'false_positive'|'ignored' }
 GET    /projects/:id/dependency-findings?cursor&limit&exposure&status
 PATCH  /projects/:id/dependency-findings/:fid   { status }
-POST   /github/webhook                   GitHub App webhook (installation events), HMAC verified
-GET    /github/setup                     GitHub App post-install redirect; links installation to user
+POST   /github/webhook                   GitHub App webhook (installation events), HMAC verified; public
+POST   /github/install-url               (next PR) install link with a signed, short-lived state bound to the user
+POST   /github/installations             (next PR) { code, state }: links an installation after GitHub OAuth proves the user controls it
 ```
+
+**Linking an installation (DECISIONS #33).** GitHub warns that the `installation_id` on the post-install redirect can be spoofed, so a bare `GET /github/setup` must not link anything. The app has "Request user authorization (OAuth) during installation" on: after installing, GitHub sends the user to the web app's callback with a one-time `code`. The web app POSTs `{ code, state }` with the Clerk session; the API checks that `state` was issued to this user, exchanges the code for a short-lived user token, and links only installations listed by `GET /user/installations`. The user token is used once and never stored. Until that lands, `dev:github --link` links a real installation in the local DB.
+
+**GitHub client (`services/backend/src/github/`).** RS256 app JWT (`iss` = client ID, `iat` 60 s back, `exp` 9 min) → installation tokens scoped to **one repo and the permission the call needs** (`contents: read`), cached in memory until 5 min before expiry, never logged or put in payloads → `getInstallation`, `getHeadSha`, `getTree` (recursive, blobs only, unsafe paths dropped, truncation passed on) and `getFileAtRef` (raw, UTF-8 only, capped at the discovery file size). Repo names, branches, SHAs and paths are validated before any request and encoded per segment. Pinned `X-GitHub-Api-Version: 2026-03-10`. Errors carry an operation name and status only.
+
+**Webhook.** Fastify hands the route the raw bytes (1 MB limit); the HMAC-SHA256 is checked in constant time before anything is parsed. `installation` `suspend`/`deleted` set `github_installations.suspended_at`, `unsuspend` clears it; nothing is deleted (an uninstall must not wipe a user's findings; deleting is `DELETE /projects/:id`). Other events are acknowledged and ignored. Without `GITHUB_APP_WEBHOOK_SECRET` the route is not registered (required in production).
 
 Request and response schemas live in `packages/shared/src/api.ts`; handlers parse every response through them, so no column leaks by accident. Responses never include the credential columns or the raw Cloudflare node. **The Slack webhook URL is write-only**: anyone holding it can post to the channel, so responses only carry `slackWebhookConfigured`. **Event paths, queries, user agents and rule descriptions are attacker-controlled**: the API returns them as plain JSON strings, and the dashboard must render them as text, never as HTML.
 

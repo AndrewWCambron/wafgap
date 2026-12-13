@@ -8,6 +8,7 @@ import type { Database } from '../db/client.js';
 import { ensureUser } from '../db/users.js';
 import { bearerToken, type SessionVerifier } from '../auth/verify.js';
 import { registerErrorHandlers } from './errors.js';
+import { githubWebhookRoutes } from './routes/githubWebhook.js';
 import { healthRoutes } from './routes/health.js';
 import { meRoutes } from './routes/me.js';
 import { projectRoutes } from './routes/projects.js';
@@ -47,6 +48,8 @@ export const BODY_LIMIT_BYTES = 64 * 1024;
 export interface AppDeps {
   db: Database;
   verifier: SessionVerifier;
+  /** Without it, POST /github/webhook is not registered (404). */
+  githubWebhookSecret?: string | undefined;
   /** pino options (level, stream). False disables logging. */
   logger?: FastifyServerOptions['logger'];
 }
@@ -86,5 +89,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   healthRoutes(app);
   meRoutes(app, deps);
   projectRoutes(app, deps);
+  if (deps.githubWebhookSecret) githubWebhookRoutes(app, { db: deps.db, githubWebhookSecret: deps.githubWebhookSecret });
   return app;
 }

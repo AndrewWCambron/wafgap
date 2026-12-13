@@ -29,7 +29,9 @@ const app = buildApp({
     authorizedParties: config.CLERK_AUTHORIZED_PARTIES,
   }),
   logger: loggerOptions(config.LOG_LEVEL),
+  githubWebhookSecret: config.GITHUB_APP_WEBHOOK_SECRET,
 });
+if (!config.GITHUB_APP_WEBHOOK_SECRET) console.warn('GITHUB_APP_WEBHOOK_SECRET is not set: POST /github/webhook is disabled.');
 app.addHook('onClose', async () => destroy());
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => void app.close());
 await app.listen({ host: '127.0.0.1', port: config.PORT });
