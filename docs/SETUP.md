@@ -58,7 +58,8 @@ The project domain is `wafgap.com`, with DNS on Cloudflare.
 Create it at GitHub → Settings → Developer settings → GitHub Apps → New.
 - [ ] Name: `wafgap-dev` (create a separate prod app later)
 - [ ] Homepage URL: `https://app.wafgap.com`
-- [ ] **Callback URL**: `http://localhost:3000/github/callback` (the web app page, M4; add the prod URL later). Tick **Request user authorization (OAuth) during installation** (this replaces the Setup URL: the redirect's `installation_id` can be spoofed, DECISIONS #33). Leave "Expire user authorization tokens" on
+- [ ] **Callback URL**: `http://localhost:3000/github/callback` (the web app page, M4; add the prod URL later). Leave **Request user authorization (OAuth) during installation** OFF and "Expire user authorization tokens" ON
+- [ ] **Setup URL**: `http://localhost:3000/github/setup`; tick **Redirect on update**. The page ignores the `installation_id` GitHub adds (spoofable) and starts GitHub sign-in (DECISIONS #34)
 - [ ] **Webhook URL**: `https://api-dev.<your domain>/github/webhook` for the dev app; `https://api.wafgap.com/github/webhook` for prod. Secret: `openssl rand -hex 32` → `GITHUB_APP_WEBHOOK_SECRET`. Content type JSON
   - Dev: add `api-dev.<your domain>` → `http://localhost:4000` to your Cloudflare Tunnel. Webhooks arrive only while `dev:api` runs; GitHub's app settings → Advanced lets you redeliver
 - [ ] Repository permissions:
@@ -68,7 +69,8 @@ Create it at GitHub → Settings → Developer settings → GitHub Apps → New.
 - [ ] Subscribe to events: **Installation**, **Installation repositories**
 - [ ] "Where can this app be installed?": Any account (or only yours while developing)
 - [ ] Generate a private key (.pem) → store it as `GITHUB_APP_PRIVATE_KEY` (newline-escaped). **Never commit the .pem.**
-- [ ] Note the **Client ID** → `GITHUB_APP_CLIENT_ID` (the JWT issuer) and the app slug → `GITHUB_APP_SLUG`. The client secret is needed with the linking PR (`GITHUB_APP_CLIENT_SECRET`)
+- [ ] Note the **Client ID** → `GITHUB_APP_CLIENT_ID` (the JWT issuer) and the app slug → `GITHUB_APP_SLUG`
+- [ ] Generate a **client secret** → `GITHUB_APP_CLIENT_SECRET`. Then `openssl rand -base64 32` → `GITHUB_STATE_SECRET`, and `GITHUB_OAUTH_REDIRECT_URL=http://localhost:3000/github/callback`. Set all of these or none (the linking routes stay off)
 - [ ] Install the app on the demo repo only, note the installation id from the URL (`/settings/installations/<id>`), then check it: `pnpm --filter @wafgap/backend dev:github -- --installation <id> --repo <owner/name> --file package.json [--link]`
 
 ## 5. Cloudflare

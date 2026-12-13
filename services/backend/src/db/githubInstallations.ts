@@ -42,3 +42,29 @@ export async function linkInstallation(
     .executeTakeFirst();
   if (!row) throw new InstallationOwnedError('installation is linked to another user');
 }
+
+export interface LinkedInstallation {
+  installationId: number;
+  accountLogin: string;
+  accountType: 'User' | 'Organization';
+  suspendedAt: Date | null;
+}
+
+const COLS = ['installation_id', 'account_login', 'account_type', 'suspended_at'] as const;
+const toLinked = (r: { installation_id: number; account_login: string; account_type: string; suspended_at: Date | null }): LinkedInstallation => ({
+  installationId: r.installation_id,
+  accountLogin: r.account_login,
+  accountType: r.account_type as LinkedInstallation['accountType'],
+  suspendedAt: r.suspended_at,
+});
+
+export async function listInstallationsForUser(db: Database, userId: string): Promise<LinkedInstallation[]> {
+  const rows = await db.selectFrom('github_installations').select(COLS).where('user_id', '=', userId).where('installation_id', '>', 0).orderBy('created_at').execute();
+  return rows.map(toLinked);
+}
+
+/** The installation-scoped equivalent of requireProject: another user's installation is null. */
+export async function getInstallationForUser(db: Database, userId: string, installationId: number): Promise<LinkedInstallation | null> {
+  const row = await db.selectFrom('github_installations').select(COLS).where('user_id', '=', userId).where('installation_id', '=', installationId).executeTakeFirst();
+  return row ? toLinked(row) : null;
+}

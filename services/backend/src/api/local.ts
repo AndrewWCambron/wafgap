@@ -8,6 +8,8 @@ import { createDb } from '../db/client.js';
 import { createClerkVerifier } from '../auth/verify.js';
 import { isLocalDatabaseUrl } from '../cli/dev-project.js';
 import { buildApp, loggerOptions } from './app.js';
+import { createGitHubClient } from '../github/client.js';
+import { createGitHubOAuth } from '../github/oauth.js';
 
 try {
   process.loadEnvFile(fileURLToPath(new URL('../../../../.env', import.meta.url)));
@@ -21,6 +23,20 @@ if (!isLocalDatabaseUrl(config.DATABASE_URL)) {
   process.exit(1);
 }
 const { db, destroy } = createDb(config.DATABASE_URL);
+const c = config;
+const github =
+  c.GITHUB_APP_CLIENT_ID && c.GITHUB_APP_PRIVATE_KEY && c.GITHUB_APP_CLIENT_SECRET && c.GITHUB_STATE_SECRET && c.GITHUB_OAUTH_REDIRECT_URL
+    ? {
+        client: createGitHubClient({ appId: c.GITHUB_APP_CLIENT_ID, privateKey: c.GITHUB_APP_PRIVATE_KEY }),
+        oauth: createGitHubOAuth({
+          clientId: c.GITHUB_APP_CLIENT_ID,
+          clientSecret: c.GITHUB_APP_CLIENT_SECRET,
+          redirectUrl: c.GITHUB_OAUTH_REDIRECT_URL,
+          stateSecret: c.GITHUB_STATE_SECRET,
+        }),
+      }
+    : undefined;
+if (!github) console.warn('GitHub linking variables are not set: the /github linking and repo routes are disabled.');
 const app = buildApp({
   db,
   verifier: createClerkVerifier({
@@ -30,6 +46,7 @@ const app = buildApp({
   }),
   logger: loggerOptions(config.LOG_LEVEL),
   githubWebhookSecret: config.GITHUB_APP_WEBHOOK_SECRET,
+  github,
 });
 if (!config.GITHUB_APP_WEBHOOK_SECRET) console.warn('GITHUB_APP_WEBHOOK_SECRET is not set: POST /github/webhook is disabled.');
 app.addHook('onClose', async () => destroy());
