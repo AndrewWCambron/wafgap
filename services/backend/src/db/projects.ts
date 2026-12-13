@@ -1,5 +1,6 @@
 import type { Selectable } from 'kysely';
 import type { Database } from './client.js';
+import { ConflictError } from '../errors.js';
 import type { Projects } from './generated.js';
 
 /** A project as jobs see it. Deliberately excludes the credential ciphertext. */
@@ -131,4 +132,61 @@ export async function updateProject(db: Database, userId: string, projectId: str
 export async function deleteProject(db: Database, userId: string, projectId: string): Promise<boolean> {
   const r = await db.deleteFrom('projects').where('id', '=', projectId).where('user_id', '=', userId).executeTakeFirst();
   return Number(r.numDeletedRows) === 1;
+}
+
+/** DECISIONS #35: bounds polling and LLM cost per user. More could be a paid tier later. */
+export const MAX_PROJECTS_PER_USER = 10;
+
+export async function countProjectsForUser(db: Database, userId: string): Promise<number> {
+  const r = await db.selectFrom('projects').select((eb) => eb.fn.countAll<string>().as('n')).where('user_id', '=', userId).executeTakeFirstOrThrow();
+  return Number(r.n);
+}
+
+export interface NewProject {
+  id: string;
+  userId: string;
+  name: string;
+  provider: 'cloudflare';
+  cfZoneId: string;
+  hostnames: string[];
+  githubInstallationId: number;
+  githubRepo: string;
+  githubDefaultBranch: string;
+  credential: { ciphertext: Buffer; keyId: string };
+}
+
+/**
+ * Inserts with the user row locked, so concurrent creates can't pass the per-user limit.
+ * Duplicate (user, zone, repo) → ConflictError.
+ */
+export async function insertProject(db: Database, p: NewProject): Promise<Project> {
+  try {
+    return await db.transaction().execute(async (trx) => {
+      await trx.selectFrom('users').select('id').where('id', '=', p.userId).forUpdate().executeTakeFirstOrThrow();
+      if ((await countProjectsForUser(trx, p.userId)) >= MAX_PROJECTS_PER_USER) {
+        throw new ConflictError(`Project limit reached (${MAX_PROJECTS_PER_USER}).`);
+      }
+      const row = await trx
+        .insertInto('projects')
+        .values({
+          id: p.id,
+          user_id: p.userId,
+          name: p.name,
+          provider: p.provider,
+          cf_zone_id: p.cfZoneId,
+          hostnames: p.hostnames,
+          github_installation_id: p.githubInstallationId,
+          github_repo: p.githubRepo,
+          github_default_branch: p.githubDefaultBranch,
+          credential_ciphertext: p.credential.ciphertext,
+          credential_key_id: p.credential.keyId,
+        })
+        .returning(PROJECT_COLUMNS)
+        .executeTakeFirstOrThrow();
+      return toProject(row);
+    });
+  } catch (err) {
+    if ((err as { code?: string }).code === '23505') throw new ConflictError('A project for this zone and repository already exists.');
+    throw err;
+  }
 }

@@ -13,6 +13,7 @@ import { githubWebhookRoutes } from './routes/githubWebhook.js';
 import { healthRoutes } from './routes/health.js';
 import { meRoutes } from './routes/me.js';
 import { projectRoutes } from './routes/projects.js';
+import { projectWriteRoutes, type ProjectWriteDeps } from './routes/projectWrites.js';
 
 export interface AuthContext {
   /** Our users.id. */
@@ -53,6 +54,8 @@ export interface AppDeps {
   githubWebhookSecret?: string | undefined;
   /** Without it, the /github linking and repo routes are not registered. */
   github?: GitHubDeps | undefined;
+  /** Cipher, Cloudflare client and queue. With `github`, enables POST /projects and POST .../scans. */
+  writes?: ProjectWriteDeps | undefined;
   /** pino options (level, stream). False disables logging. */
   logger?: FastifyServerOptions['logger'];
 }
@@ -93,6 +96,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   meRoutes(app, deps);
   projectRoutes(app, deps);
   if (deps.github) githubRoutes(app, { db: deps.db, github: deps.github });
+  if (deps.github && deps.writes) projectWriteRoutes(app, { db: deps.db, github: deps.github.client, writes: deps.writes });
   if (deps.githubWebhookSecret) githubWebhookRoutes(app, { db: deps.db, githubWebhookSecret: deps.githubWebhookSecret });
   return app;
 }

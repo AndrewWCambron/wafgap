@@ -4,7 +4,7 @@
  */
 import type { FastifyError, FastifyInstance } from 'fastify';
 import type { ApiErrorCode } from '@wafgap/shared';
-import { NotFoundError, UnauthorizedError, UpstreamError, ValidationError } from '../errors.js';
+import { ConflictError, NotFoundError, RateLimitedError, UnauthorizedError, UpstreamError, ValidationError } from '../errors.js';
 
 export function errorBody(code: ApiErrorCode, message: string) {
   return { error: { code, message } };
@@ -17,6 +17,13 @@ export function registerErrorHandlers(app: FastifyInstance): void {
     }
     if (err instanceof NotFoundError) return reply.status(404).send(errorBody('not_found', 'Not found.'));
     if (err instanceof ValidationError) return reply.status(400).send(errorBody('validation_error', err.message));
+    if (err instanceof ConflictError) return reply.status(409).send(errorBody('conflict', err.message));
+    if (err instanceof RateLimitedError) {
+      return reply
+        .status(429)
+        .header('retry-after', String(Math.max(1, Math.ceil(err.retryAfterSeconds))))
+        .send(errorBody('rate_limited', err.message));
+    }
     if (err instanceof UpstreamError) {
       request.log.warn({ err }, 'upstream error');
       return reply.status(502).send(errorBody('upstream_error', 'An upstream service failed. Try again later.'));

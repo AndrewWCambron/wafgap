@@ -75,6 +75,7 @@ export interface InstallationRepo {
   private: boolean;
 }
 
+const RepoSchema = z.object({ full_name: z.string().max(200), default_branch: z.string().min(1).max(255), private: z.boolean() });
 const RepoListSchema = z.object({
   total_count: z.number().int().nonnegative(),
   repositories: z.array(z.object({ full_name: z.string().max(200), default_branch: z.string().max(255), private: z.boolean() })),
@@ -216,6 +217,28 @@ export function createGitHubClient(options: GitHubClientOptions) {
 
   return {
     installationToken,
+
+    /**
+     * The repo through this installation (token limited to it, metadata: read). null when the
+     * installation can't access it (GitHub refuses the scoped token with 422, or 404).
+     */
+    async getRepository(installationId: number, repo: string): Promise<InstallationRepo | null> {
+      let token: string;
+      try {
+        token = await installationToken(installationId, repo, { metadata: 'read' });
+      } catch (err) {
+        if (err instanceof GitHubApiError && (err.status === 422 || err.status === 404)) return null;
+        throw err;
+      }
+      const res = await request('get repository', `/repos/${encodeSegments(repo)}`, token);
+      if (res.status === 404) {
+        await res.body?.cancel().catch(() => {});
+        return null;
+      }
+      const r = await json('get repository', res, RepoSchema);
+      if (r.full_name.toLowerCase() !== repo.toLowerCase()) return null;
+      return { fullName: r.full_name, defaultBranch: r.default_branch, private: r.private };
+    },
 
     /** The repos the installation can see (onboarding picker), up to MAX_LISTED_REPOS. */
     async listRepositories(installationId: number): Promise<{ repos: InstallationRepo[]; truncated: boolean }> {

@@ -99,13 +99,13 @@ test('fetchZoneSettings returns validated settings and sends the bearer token', 
 
 test('fetchZoneSettings: missing zone and disabled dataset are zone errors', async () => {
   const empty = (async () => json({ data: { viewer: { zones: [] } } })) as unknown as typeof fetch;
-  await assert.rejects(client(empty).fetchZoneSettings(ZONE), (e: any) => e.kind === 'zone');
+  await assert.rejects(client(empty).fetchZoneSettings(ZONE), (e: any) => e.kind === 'zone' && e.reason === 'zone_not_found');
 
   const disabled = (async () =>
     json({
       data: { viewer: { zones: [{ settings: { firewallEventsAdaptive: { enabled: false, maxDuration: 0 } } }] } },
     })) as unknown as typeof fetch;
-  await assert.rejects(client(disabled).fetchZoneSettings(ZONE), (e: any) => e.kind === 'zone');
+  await assert.rejects(client(disabled).fetchZoneSettings(ZONE), (e: any) => e.kind === 'zone' && e.reason === 'analytics_disabled');
 });
 
 // --- errors ---------------------------------------------------------------------------------

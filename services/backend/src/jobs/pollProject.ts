@@ -9,7 +9,7 @@ import { insertEvents, linkEventsToFinding } from '../db/events.js';
 import { upsertDependencyFindings } from '../db/dependencyFindings.js';
 import { upsertFindings } from '../db/findings.js';
 import { advanceCursor, getProjectForJob, markPolled, type Project } from '../db/projects.js';
-import { createScan, finishScan, type ScanTrigger } from '../db/scans.js';
+import { claimScan, createScan, finishScan, type ScanTrigger } from '../db/scans.js';
 import { NotFoundError } from '../errors.js';
 import { aggregateDependencyFindings, aggregateFindings, findingKeyString, prepareEvents } from './ingest.js';
 
@@ -29,6 +29,8 @@ export interface PollDeps {
 
 export interface PollResult {
   scanId: string;
+  /** The given scan was not queued (already claimed or finished): nothing ran. */
+  skipped?: boolean;
   /** False when the time budget ran out: enqueue another poll_project to continue. */
   done: boolean;
   eventsFetched: number;
@@ -48,7 +50,8 @@ const MAX_ERROR_TEXT = 1000;
 export async function pollProject(
   projectId: string,
   deps: PollDeps,
-  opts: { trigger?: ScanTrigger } = {},
+  /** scanId: a scan the API queued (manual). Claimed queued → running; anything else is a no-op. */
+  opts: { trigger?: ScanTrigger; scanId?: string } = {},
 ): Promise<PollResult> {
   const { db, now } = deps;
   const log = deps.log ?? (() => {});
@@ -58,7 +61,14 @@ export async function pollProject(
   if (!project) throw new NotFoundError('project not found');
 
   const startedAt = now();
-  const scanId = await createScan(db, project.id, opts.trigger ?? 'manual', startedAt);
+  let scanId: string;
+  if (opts.scanId) {
+    if (!(await claimScan(db, project.id, opts.scanId, startedAt))) {
+      log('poll_project skipped: scan not queued', { projectId: project.id, scanId: opts.scanId });
+      return { scanId: opts.scanId, skipped: true, done: true, eventsFetched: 0, eventsInserted: 0, findingsTouched: 0, dependencyFindingsTouched: 0, droppedOffHost: 0, cursor: project.lastEventAt };
+    }
+    scanId = opts.scanId;
+  } else scanId = await createScan(db, project.id, opts.trigger ?? 'manual', startedAt);
   const totals = { eventsFetched: 0, eventsInserted: 0, droppedOffHost: 0 };
   const touched = new Set<string>();
   const depTouched = new Set<string>();
