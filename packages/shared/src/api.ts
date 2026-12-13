@@ -1,5 +1,6 @@
 /** API contracts shared by web and backend (M3). */
 import { z } from 'zod';
+import { AttackClassSchema, CodeRefSchema, ConfidenceSchema, VerdictValueSchema } from './verdict.js';
 
 export const API_ERROR_CODES = [
   'unauthorized',
@@ -22,3 +23,168 @@ export const MeResponseSchema = z.object({
   githubLogin: z.string().nullable(),
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// M3 read/edit endpoints. Dates are ISO strings. Untrusted attack text (paths, queries, user
+// agents, rule descriptions) is returned as plain strings: clients must render it as text.
+// ---------------------------------------------------------------------------------------------
+
+const IsoDate = z.iso.datetime({ offset: true });
+const Uuid = z.uuid();
+
+export const FINDING_STATUSES = ['open', 'fixed', 'false_positive', 'ignored'] as const;
+export const FindingStatusSchema = z.enum(FINDING_STATUSES);
+export type FindingStatus = z.infer<typeof FindingStatusSchema>;
+
+export const EXPOSURE_STATES = ['exposed', 'not_exposed', 'not_in_osv', 'no_npm_packages', 'no_lockfile', 'error'] as const;
+export const ExposureStateSchema = z.enum(EXPOSURE_STATES);
+
+/** One page of a cursor-paginated list. Pass nextCursor back as `cursor`; null = last page. */
+export function pageSchema<T extends z.ZodType>(item: T) {
+  return z.object({ items: z.array(item), nextCursor: z.string().nullable() });
+}
+
+/** THREAT_MODEL T7: Slack incoming-webhook URLs only. Write-only: never returned. */
+export const SLACK_WEBHOOK_RE = /^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9_/-]{1,200}$/;
+
+export const ProjectSchema = z.object({
+  id: Uuid,
+  name: z.string(),
+  provider: z.literal('cloudflare'),
+  cloudflare: z.object({ zoneId: z.string() }),
+  githubRepo: z.string(),
+  githubDefaultBranch: z.string(),
+  hostnames: z.array(z.string()),
+  framework: z.string(),
+  pollEnabled: z.boolean(),
+  slackWebhookConfigured: z.boolean(),
+  lastPolledAt: IsoDate.nullable(),
+  lastEventAt: IsoDate.nullable(),
+  createdAt: IsoDate,
+});
+export type ProjectDto = z.infer<typeof ProjectSchema>;
+
+export const ProjectListSchema = z.object({ items: z.array(ProjectSchema) });
+
+export const UpdateProjectBodySchema = z
+  .strictObject({
+    name: z.string().trim().min(1).max(100).optional(),
+    pollEnabled: z.boolean().optional(),
+    /** null removes the webhook. */
+    slackWebhookUrl: z.string().regex(SLACK_WEBHOOK_RE, 'must be a https://hooks.slack.com/services/ URL').nullable().optional(),
+  })
+  .refine((b) => Object.keys(b).length > 0, 'nothing to update');
+export type UpdateProjectBody = z.infer<typeof UpdateProjectBodySchema>;
+
+/** Query parameters every list takes. Unknown parameters are ignored. */
+export const ListQuerySchema = z.object({
+  cursor: z.string().max(500).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+export const ScanSchema = z.object({
+  id: Uuid,
+  trigger: z.enum(['schedule', 'manual']),
+  status: z.enum(['queued', 'running', 'succeeded', 'failed']),
+  eventsFetched: z.number().int(),
+  eventsInserted: z.number().int(),
+  findingsTouched: z.number().int(),
+  analysesRun: z.number().int(),
+  /** Redacted, safe to show. */
+  error: z.string().nullable(),
+  startedAt: IsoDate.nullable(),
+  finishedAt: IsoDate.nullable(),
+  createdAt: IsoDate,
+});
+export const ScanPageSchema = pageSchema(ScanSchema);
+
+export const ListEventsQuerySchema = ListQuerySchema.extend({
+  path: z.string().min(1).max(2048).optional(),
+  attackClass: AttackClassSchema.optional(),
+  since: IsoDate.optional(),
+  until: IsoDate.optional(),
+});
+
+export const AttackEventSchema = z.object({
+  id: z.number().int(),
+  requestId: z.string(),
+  occurredAt: IsoDate,
+  action: z.string(),
+  source: z.string(),
+  ruleId: z.string().nullable(),
+  ruleDescription: z.string().nullable(),
+  attackClass: AttackClassSchema,
+  method: z.string().nullable(),
+  host: z.string().nullable(),
+  path: z.string(),
+  query: z.string().nullable(),
+  userAgent: z.string().nullable(),
+  country: z.string().nullable(),
+  matchedRoute: z.string().nullable(),
+  findingId: Uuid.nullable(),
+});
+export const AttackEventPageSchema = pageSchema(AttackEventSchema);
+
+export const ListFindingsQuerySchema = ListQuerySchema.extend({
+  verdict: VerdictValueSchema.optional(),
+  status: FindingStatusSchema.optional(),
+  /** Exact route pattern, e.g. /api/users/:id */
+  path: z.string().min(1).max(2048).optional(),
+});
+
+export const FindingSchema = z.object({
+  id: Uuid,
+  routePattern: z.string(),
+  method: z.string(),
+  attackClass: AttackClassSchema,
+  verdict: VerdictValueSchema.nullable(),
+  confidence: ConfidenceSchema.nullable(),
+  reasoning: z.string().nullable(),
+  suggestedFix: z.string().nullable(),
+  codeRefs: z.array(CodeRefSchema),
+  injectionSuspected: z.boolean(),
+  analysisNote: z.string().nullable(),
+  analyzedCommitSha: z.string().nullable(),
+  analyzedAt: IsoDate.nullable(),
+  model: z.string().nullable(),
+  promptVersion: z.string().nullable(),
+  eventCount: z.number().int(),
+  firstSeen: IsoDate,
+  lastSeen: IsoDate,
+  status: FindingStatusSchema,
+  githubIssueNumber: z.number().int().nullable(),
+});
+export const FindingPageSchema = pageSchema(FindingSchema);
+
+export const UpdateFindingBodySchema = z.strictObject({ status: FindingStatusSchema });
+
+export const ListDependencyFindingsQuerySchema = ListQuerySchema.extend({
+  exposure: ExposureStateSchema.optional(),
+  status: FindingStatusSchema.optional(),
+});
+
+export const DependencyExposureSchema = z.object({
+  name: z.string(),
+  installedVersion: z.string(),
+  lockfile: z.string(),
+  locations: z.array(z.string()),
+  fixedIn: z.string().nullable(),
+});
+
+export const DependencyFindingSchema = z.object({
+  id: Uuid,
+  vulnId: z.string(),
+  ruleIds: z.array(z.string()),
+  eventCount: z.number().int(),
+  firstSeen: IsoDate,
+  lastSeen: IsoDate,
+  exposure: ExposureStateSchema.nullable(),
+  exposures: z.array(DependencyExposureSchema),
+  advisoryIds: z.array(z.string()),
+  osvSummary: z.string().nullable(),
+  checkNote: z.string().nullable(),
+  checkedAt: IsoDate.nullable(),
+  status: FindingStatusSchema,
+  githubIssueNumber: z.number().int().nullable(),
+});
+export const DependencyFindingPageSchema = pageSchema(DependencyFindingSchema);

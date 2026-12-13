@@ -1,0 +1,118 @@
+/**
+ * Project routes (M3, PR A: everything except POST /projects and POST /scans).
+ * Every /projects/:id/** handler starts with requireProject (CLAUDE.md rule 2).
+ */
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import {
+  DependencyFindingPageSchema,
+  FindingPageSchema,
+  ListDependencyFindingsQuerySchema,
+  ListEventsQuerySchema,
+  ListFindingsQuerySchema,
+  ListQuerySchema,
+  AttackEventPageSchema,
+  ProjectListSchema,
+  ScanPageSchema,
+  UpdateFindingBodySchema,
+  UpdateProjectBodySchema,
+} from '@wafgap/shared';
+import { requireProject } from '../../auth/requireProject.js';
+import type { Database } from '../../db/client.js';
+import {
+  listDependencyFindings,
+  listEvents,
+  listFindings,
+  listScans,
+  setDependencyFindingStatus,
+  setFindingStatus,
+} from '../../db/lists.js';
+import { deleteProject, listProjectsForUser, updateProject } from '../../db/projects.js';
+import { NotFoundError } from '../../errors.js';
+import { dependencyFindingDto, eventDto, findingDto, projectDto, scanDto } from '../dto.js';
+import { decodeCursor } from '../pagination.js';
+import { parse } from '../validate.js';
+
+const ProjectParams = z.object({ id: z.string().max(100) });
+const ChildParams = z.object({ id: z.string().max(100), fid: z.string().max(100) });
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A malformed child id is the same 404 as a missing one. */
+function childId(fid: string): string {
+  if (!UUID.test(fid)) throw new NotFoundError('not found');
+  return fid;
+}
+
+export function projectRoutes(app: FastifyInstance, deps: { db: Database }): void {
+  const { db } = deps;
+  const userId = (req: { auth: { userId: string } | null }) => req.auth!.userId;
+  const load = (req: { auth: { userId: string } | null; params: unknown }) =>
+    requireProject(db, userId(req), parse(ProjectParams, req.params).id);
+
+  app.get('/projects', async (req) => {
+    const projects = await listProjectsForUser(db, userId(req));
+    return ProjectListSchema.parse({ items: projects.map(projectDto) });
+  });
+
+  app.get('/projects/:id', async (req) => projectDto(await load(req)));
+
+  app.patch('/projects/:id', async (req) => {
+    const project = await load(req);
+    const body = parse(UpdateProjectBodySchema, req.body);
+    const updated = await updateProject(db, userId(req), project.id, body);
+    if (!updated) throw new NotFoundError('project not found');
+    return projectDto(updated);
+  });
+
+  app.delete('/projects/:id', async (req, reply) => {
+    const project = await load(req);
+    if (!(await deleteProject(db, userId(req), project.id))) throw new NotFoundError('project not found');
+    return reply.code(204).send();
+  });
+
+  app.get('/projects/:id/scans', async (req) => {
+    const project = await load(req);
+    const q = parse(ListQuerySchema, req.query);
+    const page = await listScans(db, project.id, { cursor: decodeCursor(q.cursor, 'uuid'), limit: q.limit });
+    return ScanPageSchema.parse({ items: page.items.map(scanDto), nextCursor: page.nextCursor });
+  });
+
+  app.get('/projects/:id/events', async (req) => {
+    const project = await load(req);
+    const q = parse(ListEventsQuerySchema, req.query);
+    const page = await listEvents(db, project.id, { ...q, cursor: decodeCursor(q.cursor, 'bigint') });
+    return AttackEventPageSchema.parse({ items: page.items.map(eventDto), nextCursor: page.nextCursor });
+  });
+
+  app.get('/projects/:id/findings', async (req) => {
+    const project = await load(req);
+    const q = parse(ListFindingsQuerySchema, req.query);
+    const page = await listFindings(db, project.id, { ...q, cursor: decodeCursor(q.cursor, 'uuid') });
+    return FindingPageSchema.parse({ items: page.items.map(findingDto), nextCursor: page.nextCursor });
+  });
+
+  app.patch('/projects/:id/findings/:fid', async (req) => {
+    const project = await load(req);
+    const { fid } = parse(ChildParams, req.params);
+    const { status } = parse(UpdateFindingBodySchema, req.body);
+    const row = await setFindingStatus(db, project.id, childId(fid), status);
+    if (!row) throw new NotFoundError('finding not found');
+    return findingDto(row);
+  });
+
+  app.get('/projects/:id/dependency-findings', async (req) => {
+    const project = await load(req);
+    const q = parse(ListDependencyFindingsQuerySchema, req.query);
+    const page = await listDependencyFindings(db, project.id, { ...q, cursor: decodeCursor(q.cursor, 'uuid') });
+    return DependencyFindingPageSchema.parse({ items: page.items.map(dependencyFindingDto), nextCursor: page.nextCursor });
+  });
+
+  app.patch('/projects/:id/dependency-findings/:fid', async (req) => {
+    const project = await load(req);
+    const { fid } = parse(ChildParams, req.params);
+    const { status } = parse(UpdateFindingBodySchema, req.body);
+    const row = await setDependencyFindingStatus(db, project.id, childId(fid), status);
+    if (!row) throw new NotFoundError('finding not found');
+    return dependencyFindingDto(row);
+  });
+}
