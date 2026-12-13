@@ -54,7 +54,7 @@ If a task seems to require breaking one of these, stop and ask.
 - Errors: throw typed errors (`NotFoundError`, `ValidationError`, `UpstreamError`). One Fastify error handler maps them to HTTP. No stack traces in responses.
 - Retries: exponential backoff with jitter for Cloudflare/GitHub/LLM on 429/5xx; max 5 attempts; respect `Retry-After`.
 - Keep functions pure where possible (the analyzer has no I/O). I/O lives in `services/backend`.
-- Imports inside packages use `.js` extensions (ESM); packages export `./src/index.ts` directly.
+- Imports inside packages use `.js` extensions (ESM); packages export `./src/index.ts` directly. **Exception: `packages/shared`** has extensionless relative imports, because Next.js (Turbopack) bundles it and doesn't map `.js` to `.ts` (DECISIONS #37; a test enforces it).
 - No new dependencies without saying why in your response. Prefer the standard library.
 - Small, focused commits. Conventional commit messages (`feat(analyzer): ...`).
 
