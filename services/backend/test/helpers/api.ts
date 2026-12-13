@@ -21,8 +21,8 @@ export function sessionToken(sub: string): string {
   return `${data}.${sign('sha256', Buffer.from(data), keys.privateKey).toString('base64url')}`;
 }
 
-export function testApp(db: Database) {
-  return buildApp({ db, verifier: createClerkVerifier({ jwtKey: PUBLIC_PEM, issuer: ISSUER, authorizedParties: [WEB] }) });
+export function testApp(db: Database, extra: { githubWebhookSecret?: string } = {}) {
+  return buildApp({ db, verifier: createClerkVerifier({ jwtKey: PUBLIC_PEM, issuer: ISSUER, authorizedParties: [WEB] }), ...extra });
 }
 
 export interface SeededUser {

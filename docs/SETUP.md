@@ -58,9 +58,9 @@ The project domain is `wafgap.com`, with DNS on Cloudflare.
 Create it at GitHub → Settings → Developer settings → GitHub Apps → New.
 - [ ] Name: `wafgap-dev` (create a separate prod app later)
 - [ ] Homepage URL: `https://app.wafgap.com`
-- [ ] **Setup URL** (post-install redirect): `https://api.wafgap.com/github/setup`. Tick "Redirect on update"
-- [ ] **Webhook URL**: `https://api.wafgap.com/github/webhook`. Generate a random webhook secret → `GITHUB_APP_WEBHOOK_SECRET`
-  - For local development (before `api.wafgap.com` exists), use `smee.io` or `gh webhook forward` to tunnel webhooks
+- [ ] **Callback URL**: `http://localhost:3000/github/callback` (the web app page, M4; add the prod URL later). Tick **Request user authorization (OAuth) during installation** (this replaces the Setup URL: the redirect's `installation_id` can be spoofed, DECISIONS #33). Leave "Expire user authorization tokens" on
+- [ ] **Webhook URL**: `https://api-dev.<your domain>/github/webhook` for the dev app; `https://api.wafgap.com/github/webhook` for prod. Secret: `openssl rand -hex 32` → `GITHUB_APP_WEBHOOK_SECRET`. Content type JSON
+  - Dev: add `api-dev.<your domain>` → `http://localhost:4000` to your Cloudflare Tunnel. Webhooks arrive only while `dev:api` runs; GitHub's app settings → Advanced lets you redeliver
 - [ ] Repository permissions:
   - Contents: **Read-only**
   - Metadata: **Read-only** (mandatory)
@@ -68,7 +68,8 @@ Create it at GitHub → Settings → Developer settings → GitHub Apps → New.
 - [ ] Subscribe to events: **Installation**, **Installation repositories**
 - [ ] "Where can this app be installed?": Any account (or only yours while developing)
 - [ ] Generate a private key (.pem) → store it as `GITHUB_APP_PRIVATE_KEY` (newline-escaped). **Never commit the .pem.**
-- [ ] Note `GITHUB_APP_ID` and the app slug → `GITHUB_APP_SLUG`
+- [ ] Note the **Client ID** → `GITHUB_APP_CLIENT_ID` (the JWT issuer) and the app slug → `GITHUB_APP_SLUG`. The client secret is needed with the linking PR (`GITHUB_APP_CLIENT_SECRET`)
+- [ ] Install the app on the demo repo only, note the installation id from the URL (`/settings/installations/<id>`), then check it: `pnpm --filter @wafgap/backend dev:github -- --installation <id> --repo <owner/name> --file package.json [--link]`
 
 ## 5. Cloudflare
 - [ ] Add your domain to Cloudflare and confirm the WAF managed rules are on (free plans have the Free Managed Ruleset)

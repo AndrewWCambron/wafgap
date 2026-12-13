@@ -16,7 +16,7 @@ src/
   db/                 kysely instance, generated types, repositories (snake ↔ camel mapping here)
   auth/               Clerk JWT verification → { userId }; requireProject()
   crypto/             TokenCipher: KmsTokenCipher (prod), DevTokenCipher (local, refuses NODE_ENV=production); createTokenCipher(config); decryptingTokenSource(db, cipher) for jobs. Always pass { projectId }
-  github/             App JWT, installation tokens, getFileAtRef, issues
+  github/             createGitHubClient: app JWT, repo-scoped cached installation tokens, getInstallation/getHeadSha/getTree/getFileAtRef (validated inputs, capped responses); webhook signature check. Pass ids, never tokens
   cloudflare/         wires createCloudflareClient (@wafgap/cloudflare: fetch, pagination, retries) with the decrypted token
   llm/                provider client implementing analyzer's interface
   jobs/               pollProject.ts, analyzeFinding.ts, notify.ts, prune.ts, tick.ts

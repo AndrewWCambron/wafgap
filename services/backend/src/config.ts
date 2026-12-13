@@ -1,3 +1,4 @@
+import { createPrivateKey } from 'node:crypto';
 import { z } from 'zod';
 
 /**
@@ -38,6 +39,36 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   return parsed.data;
 }
 
+/** Accepts the downloaded PEM or a one-line version with literal \n. */
+const unescapePem = (v: string) => v.replace(/\\n/g, '\n').trim();
+function isRsaPrivateKey(v: string): boolean {
+  try {
+    return createPrivateKey(v).asymmetricKeyType === 'rsa';
+  } catch {
+    return false;
+  }
+}
+
+const GitHubAppConfigSchema = ConfigSchema.extend({
+  /** Client ID (Iv…, recommended as the JWT issuer) or the numeric App ID. */
+  GITHUB_APP_CLIENT_ID: z.string().regex(/^(Iv[A-Za-z0-9.]{4,60}|\d{1,12})$/, 'must be the app client ID (Iv…) or numeric App ID'),
+  /** Secret. Never logged; the error never echoes it. */
+  GITHUB_APP_PRIVATE_KEY: z.string().transform(unescapePem).refine(isRsaPrivateKey, 'must be the app private key (PEM)'),
+  GITHUB_APP_SLUG: z.string().regex(/^[a-z0-9][a-z0-9-]{0,33}$/, 'must be the app slug'),
+});
+
+export type GitHubAppConfig = z.infer<typeof GitHubAppConfigSchema>;
+
+/** Config for code that calls GitHub as the app (jobs, dev:github). */
+export function loadGitHubAppConfig(env: Record<string, string | undefined> = process.env): GitHubAppConfig {
+  const parsed = GitHubAppConfigSchema.safeParse(env);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
+    throw new ConfigError(`Invalid configuration: ${problems.join('; ')}`);
+  }
+  return parsed.data;
+}
+
 const CommaList = z
   .string()
   .transform((v) => v.split(',').map((x) => x.trim()).filter(Boolean));
@@ -60,6 +91,11 @@ const ApiConfigSchema = ConfigSchema.extend({
   CLERK_AUTHORIZED_PARTIES: CommaList.refine((l) => l.length > 0 && l.every(isOrigin), 'must be a comma-separated list of origins'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  /** HMAC key for POST /github/webhook (`openssl rand -hex 32`). Required in production. */
+  GITHUB_APP_WEBHOOK_SECRET: z.string().min(20, 'must be at least 20 characters').optional(),
+}).refine((c) => c.NODE_ENV !== 'production' || c.GITHUB_APP_WEBHOOK_SECRET, {
+  message: 'required in production',
+  path: ['GITHUB_APP_WEBHOOK_SECRET'],
 });
 
 export type ApiConfig = z.infer<typeof ApiConfigSchema>;

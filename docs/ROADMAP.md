@@ -40,7 +40,7 @@ See ARCHITECTURE → Finding types.
 - [x] Fastify API with Clerk JWT verification and the `requireProject` helper
 - [ ] All endpoints in `ARCHITECTURE.md`, with zod-validated input/output from `packages/shared` (done except `POST /projects` and `POST /projects/:id/scans`, which follow the GitHub App item)
 - [x] KMS encrypt/decrypt for CF tokens (locally: a dev-only AES key behind the same interface. **It must refuse to run when NODE_ENV=production**)
-- [ ] GitHub App: setup redirect, webhook with HMAC verification, installation tokens, fetch file contents at a SHA
+- [ ] GitHub App: setup redirect, webhook with HMAC verification, installation tokens, fetch file contents at a SHA (client, tokens, file fetch and webhook done; the OAuth-verified linking routes replace the setup redirect and come next, DECISIONS #33)
 - [ ] Two-user isolation tests for every project route (all existing routes covered in `test/api-projects.test.ts`; add the two POST routes)
 
 ## M4 — Web dashboard
