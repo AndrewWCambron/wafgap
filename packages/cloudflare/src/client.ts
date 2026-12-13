@@ -35,6 +35,8 @@ export class CloudflareApiError extends Error {
     readonly kind: CloudflareErrorKind,
     message: string,
     readonly status?: number,
+    /** For kind 'zone': why the zone can't be read. */
+    readonly reason?: 'zone_not_found' | 'analytics_disabled',
   ) {
     super(message);
   }
@@ -143,10 +145,10 @@ export function createCloudflareClient(options: CloudflareClientOptions) {
     const data = SettingsDataSchema.safeParse(await gql(ZONE_SETTINGS_QUERY, { zoneTag }));
     if (!data.success) throw new CloudflareApiError('schema', 'Unexpected zone settings shape');
     const zone = data.data.viewer.zones[0];
-    if (!zone) throw new CloudflareApiError('zone', 'Zone not found, or the token cannot read it');
+    if (!zone) throw new CloudflareApiError('zone', 'Zone not found, or the token cannot read it', undefined, 'zone_not_found');
     const raw = zone.settings.firewallEventsAdaptive;
     if (raw && typeof raw === 'object' && (raw as { enabled?: unknown }).enabled === false) {
-      throw new CloudflareApiError('zone', 'firewallEventsAdaptive is not enabled for this zone');
+      throw new CloudflareApiError('zone', 'firewallEventsAdaptive is not enabled for this zone', undefined, 'analytics_disabled');
     }
     const settings = ZoneSettingsSchema.safeParse(raw);
     if (!settings.success) {

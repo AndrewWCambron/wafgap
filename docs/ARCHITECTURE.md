@@ -154,7 +154,7 @@ GET    /projects
 GET    /projects/:id
 PATCH  /projects/:id                     { name?, pollEnabled?, slackWebhookUrl? }
 DELETE /projects/:id                     deletes the encrypted token, events and findings
-POST   /projects/:id/scans               manual scan (rate limited: 1 per 10 min)
+POST   /projects/:id/scans               manual scan → 202 (429: one at a time, 1 per 10 min)
 GET    /projects/:id/scans?cursor&limit
 GET    /projects/:id/events?cursor&limit&path&attackClass&since&until
 GET    /projects/:id/findings?cursor&limit&verdict&status&path
@@ -176,7 +176,9 @@ GET    /github/installations/:id/repositories   repo picker (installation must b
 
 Request and response schemas live in `packages/shared/src/api.ts`; handlers parse every response through them, so no column leaks by accident. Responses never include the credential columns or the raw Cloudflare node. **The Slack webhook URL is write-only**: anyone holding it can post to the channel, so responses only carry `slackWebhookConfigured`. **Event paths, queries, user agents and rule descriptions are attacker-controlled**: the API returns them as plain JSON strings, and the dashboard must render them as text, never as HTML.
 
-`POST /projects` and `POST /projects/:id/scans` come after the GitHub App item: creating a project must check that the user's installation can see the repo and that the token can read the zone; manual scans need the queue.
+**`POST /projects`** (body: the line above plus `githubInstallationId`; a strict union on `provider`). Checks, cheapest first, before anything is written: the per-user limit (10, DECISIONS #35), the installation is the user's and not suspended (404 / 400), the installation can access the repo (`GET /repos/{repo}` with a token limited to that repo and `metadata: read`; the default branch is stored from it), and the Cloudflare token can read the zone's firewall analytics (the zone-settings query: a rejected token, an unreadable zone and a plan without firewall analytics are separate 400s; Cloudflare outages are 502). Then the project id is generated, the token is encrypted bound to it, and the row is inserted with the user row locked (limit) and the unique key (duplicate → 409). The token goes only to Cloudflare and the cipher. **Limit:** an analytics-only token can't list the zone's hostnames, so hostnames aren't verified against the zone; a token only reads zones its owner controls, and ingest drops other hosts, so a typo only means no events.
+
+**`POST /projects/:id/scans`** → 202 with a `queued` manual scan, and enqueues `poll_project { projectId, scanId }` (ids only). 429 with `Retry-After` while a scan is queued or running (one stuck for over 15 min stops counting) or within 10 min of the last manual scan; the check and insert run with the project row locked. `poll_project` claims the scan (`queued` → `running`) or does nothing. The queue is a `JobQueue` interface: SQS in M5; `dev:api` runs jobs in-process (without routes until route discovery from GitHub lands with the worker jobs).
 
 `provider` + a provider-specific object: the body is a discriminated union on `provider` (only `cloudflare` today), so another WAF can be added without breaking clients (DECISIONS #29). In the DB, `projects.provider`, `credential_ciphertext`/`credential_key_id` and `attack_events.request_id` are provider-neutral; `cf_zone_id` stays Cloudflare-specific.
 
