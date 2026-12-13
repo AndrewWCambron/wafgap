@@ -76,6 +76,14 @@ const CommaList = z
 /** An origin such as http://localhost:3000 or https://app.wafgap.com (no path, no trailing slash). */
 const isOrigin = (v: string) => URL.canParse(v) && new URL(v).origin === v;
 
+export const GITHUB_LINK_VARS = [
+  'GITHUB_APP_CLIENT_ID',
+  'GITHUB_APP_PRIVATE_KEY',
+  'GITHUB_APP_CLIENT_SECRET',
+  'GITHUB_STATE_SECRET',
+  'GITHUB_OAUTH_REDIRECT_URL',
+] as const;
+
 const ApiConfigSchema = ConfigSchema.extend({
   /**
    * Clerk's PEM public key (Dashboard → API keys → Show JWT public key). Public, not secret.
@@ -93,10 +101,27 @@ const ApiConfigSchema = ConfigSchema.extend({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   /** HMAC key for POST /github/webhook (`openssl rand -hex 32`). Required in production. */
   GITHUB_APP_WEBHOOK_SECRET: z.string().min(20, 'must be at least 20 characters').optional(),
-}).refine((c) => c.NODE_ENV !== 'production' || c.GITHUB_APP_WEBHOOK_SECRET, {
-  message: 'required in production',
-  path: ['GITHUB_APP_WEBHOOK_SECRET'],
-});
+  // Installation linking + repo picker (DECISIONS #34). All five, or none (routes off).
+  GITHUB_APP_CLIENT_ID: GitHubAppConfigSchema.shape.GITHUB_APP_CLIENT_ID.optional(),
+  GITHUB_APP_PRIVATE_KEY: GitHubAppConfigSchema.shape.GITHUB_APP_PRIVATE_KEY.optional(),
+  /** Secret, from the app settings page. */
+  GITHUB_APP_CLIENT_SECRET: z.string().min(20, 'must be the app client secret').optional(),
+  /** Secret: signs OAuth state and derives PKCE verifiers (`openssl rand -base64 32`). */
+  GITHUB_STATE_SECRET: z.string().min(32, 'must be at least 32 characters').optional(),
+  /** The web app's callback page, e.g. http://localhost:3000/github/callback. */
+  GITHUB_OAUTH_REDIRECT_URL: z
+    .string()
+    .refine((v) => URL.canParse(v) && /^https?:$/.test(new URL(v).protocol) && !new URL(v).search && !new URL(v).hash, 'must be an http(s) URL without query or fragment')
+    .optional(),
+})
+  .refine((c) => c.NODE_ENV !== 'production' || c.GITHUB_APP_WEBHOOK_SECRET, { message: 'required in production', path: ['GITHUB_APP_WEBHOOK_SECRET'] })
+  .superRefine((c, ctx) => {
+    const set = GITHUB_LINK_VARS.filter((k) => c[k] !== undefined);
+    if (set.length === GITHUB_LINK_VARS.length || (set.length === 0 && c.NODE_ENV !== 'production')) return;
+    for (const k of GITHUB_LINK_VARS.filter((k) => c[k] === undefined)) {
+      ctx.addIssue({ code: 'custom', path: [k], message: c.NODE_ENV === 'production' ? 'required in production' : 'set all GitHub linking variables or none' });
+    }
+  });
 
 export type ApiConfig = z.infer<typeof ApiConfigSchema>;
 

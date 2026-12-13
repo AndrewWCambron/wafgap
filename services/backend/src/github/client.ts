@@ -67,6 +67,19 @@ export interface RepoTree {
   skipped: number;
 }
 
+export const MAX_LISTED_REPOS = 500;
+
+export interface InstallationRepo {
+  fullName: string;
+  defaultBranch: string;
+  private: boolean;
+}
+
+const RepoListSchema = z.object({
+  total_count: z.number().int().nonnegative(),
+  repositories: z.array(z.object({ full_name: z.string().max(200), default_branch: z.string().max(255), private: z.boolean() })),
+});
+
 const b64url = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
 
 /** RS256 app JWT: iat 60 s in the past (clock drift), exp 9 min ahead (GitHub's max is 10). */
@@ -175,18 +188,25 @@ export function createGitHubClient(options: GitHubClientOptions) {
     if (!Number.isSafeInteger(id) || id <= 0) throw new GitHubApiError('invalid_input', 'invalid installation id');
   }
 
-  /** A token for ONE repo with only the given permissions; cached until near expiry. */
-  async function installationToken(installationId: number, repo: string, permissions: TokenPermissions): Promise<string> {
+  /**
+   * A token for ONE repo with only the given permissions; cached until near expiry.
+   * `repo: null` (all of the installation's repos) is only for listing them, with metadata: read.
+   */
+  async function installationToken(installationId: number, repo: string | null, permissions: TokenPermissions): Promise<string> {
     checkInstallation(installationId);
-    checkRepo(repo);
+    if (repo === null) {
+      if (Object.entries(permissions).some(([k, v]) => k !== 'metadata' || v !== 'read')) {
+        throw new GitHubApiError('invalid_input', 'an unscoped token may only read metadata');
+      }
+    } else checkRepo(repo);
     const perms = Object.fromEntries(Object.entries(permissions).sort(([a], [b]) => a.localeCompare(b)));
-    const cacheKey = `${installationId}|${repo.toLowerCase()}|${JSON.stringify(perms)}`;
+    const cacheKey = `${installationId}|${repo?.toLowerCase() ?? '*'}|${JSON.stringify(perms)}`;
     const cached = tokens.get(cacheKey);
     if (cached && cached.expiresAt - TOKEN_REFRESH_MARGIN_MS > now()) return cached.token;
 
     const res = await request('installation token', `/app/installations/${installationId}/access_tokens`, createAppJwt(options.appId, key, now()), {
       method: 'POST',
-      body: { repositories: [repo.split('/')[1]], permissions: perms },
+      body: repo === null ? { permissions: perms } : { repositories: [repo.split('/')[1]], permissions: perms },
     });
     const t = await json('installation token', res, TokenSchema);
     if (tokens.size >= MAX_CACHED_TOKENS) tokens.delete(tokens.keys().next().value!);
@@ -196,6 +216,21 @@ export function createGitHubClient(options: GitHubClientOptions) {
 
   return {
     installationToken,
+
+    /** The repos the installation can see (onboarding picker), up to MAX_LISTED_REPOS. */
+    async listRepositories(installationId: number): Promise<{ repos: InstallationRepo[]; truncated: boolean }> {
+      const token = await installationToken(installationId, null, { metadata: 'read' });
+      const repos: InstallationRepo[] = [];
+      for (let page = 1; page <= MAX_LISTED_REPOS / 100; page++) {
+        const res = await request('list repositories', `/installation/repositories?per_page=100&page=${page}`, token);
+        const r = await json('list repositories', res, RepoListSchema, 4 * MAX_JSON_BYTES);
+        for (const x of r.repositories) {
+          if (isRepoFullName(x.full_name)) repos.push({ fullName: x.full_name, defaultBranch: x.default_branch, private: x.private });
+        }
+        if (r.repositories.length < 100 || repos.length >= r.total_count) return { repos, truncated: false };
+      }
+      return { repos, truncated: true };
+    },
 
     /** App-level call (JWT). 404 → null: unknown or uninstalled. */
     async getInstallation(installationId: number): Promise<Installation | null> {

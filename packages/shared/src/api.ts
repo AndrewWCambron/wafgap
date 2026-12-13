@@ -188,3 +188,33 @@ export const DependencyFindingSchema = z.object({
   githubIssueNumber: z.number().int().nullable(),
 });
 export const DependencyFindingPageSchema = pageSchema(DependencyFindingSchema);
+
+// GitHub App linking (DECISIONS #33/#34).
+export const GitHubAuthorizeUrlResponseSchema = z.object({ url: z.url() });
+
+export const LinkInstallationsBodySchema = z.strictObject({
+  code: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
+  state: z.string().min(1).max(600),
+});
+
+export const GitHubInstallationSchema = z.object({
+  installationId: z.number().int().positive(),
+  accountLogin: z.string(),
+  accountType: z.enum(['User', 'Organization']),
+  suspended: z.boolean(),
+});
+
+export const LINK_SKIP_REASONS = ['organization_not_supported', 'other_account', 'linked_to_another_user'] as const;
+
+export const LinkInstallationsResponseSchema = z.object({
+  linked: z.array(GitHubInstallationSchema),
+  skipped: z.array(z.object({ installationId: z.number().int(), accountLogin: z.string(), reason: z.enum(LINK_SKIP_REASONS) })),
+  truncated: z.boolean(),
+});
+
+export const GitHubInstallationListSchema = z.object({ items: z.array(GitHubInstallationSchema) });
+
+export const InstallationRepositoryListSchema = z.object({
+  items: z.array(z.object({ fullName: z.string(), defaultBranch: z.string(), private: z.boolean() })),
+  truncated: z.boolean(),
+});

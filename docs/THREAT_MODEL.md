@@ -46,7 +46,7 @@ An attacker floods a customer's zone to inflate our LLM spend.
 
 ### T5 — Webhook spoofing
 - GitHub webhooks are verified with HMAC SHA-256 (`X-Hub-Signature-256`) using a constant-time comparison.
-- Installation-to-user linking never trusts the redirect's `installation_id` (GitHub documents it as spoofable). The installer authorizes the app via OAuth during installation; the signed-in user's authenticated POST carries the one-time `code` and a signed `state` bound to that user, and the installation must appear in `GET /user/installations` for the resulting user token. An installation already linked to another user is refused.
+- Installation-to-user linking never trusts the redirect's `installation_id` (GitHub documents it as spoofable). The signed-in user's authenticated POST carries the one-time `code` from GitHub's web sign-in and a `state` that is HMAC-signed, expires after 10 minutes and is bound to that user (checked before any GitHub call); PKCE binds the code to our request. Only installations on the user's own GitHub account (numeric id) are linked; organization installations are refused until an org-admin check exists. An installation already linked to another user is refused. The GitHub user token is used once, never stored or logged.
 - Webhooks only mark installations suspended/unsuspended; a forged or replayed event can't delete data, and every event needs a valid signature over the raw bytes.
 
 ### T6 — Malicious repository content
