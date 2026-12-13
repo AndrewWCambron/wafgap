@@ -46,9 +46,14 @@ async function Body({ params, searchParams }: { params: PageProps<"/projects/[id
         </p>
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-semibold tracking-tight">{project.name}</h1>
-          <Link href={`/projects/${project.id}/findings`} className="rounded bg-zinc-900 px-4 py-2 text-sm text-white hover:bg-zinc-700">
-            Findings
-          </Link>
+          <div className="flex gap-2">
+            <Link href={`/projects/${project.id}/events`} className="rounded border border-zinc-300 bg-white px-4 py-2 text-sm hover:bg-zinc-100">
+              Blocked requests
+            </Link>
+            <Link href={`/projects/${project.id}/findings`} className="rounded bg-zinc-900 px-4 py-2 text-sm text-white hover:bg-zinc-700">
+              Findings
+            </Link>
+          </div>
         </div>
         <dl className="grid max-w-3xl grid-cols-[10rem_1fr] gap-y-1 text-sm">
           <dt className="text-zinc-500">Repository</dt>

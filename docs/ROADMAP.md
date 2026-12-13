@@ -49,7 +49,7 @@ See ARCHITECTURE → Finding types.
 - [x] Onboarding: connect Cloudflare (zone id + token, with a "test connection" button), install the GitHub App, pick a repo
 - [x] Hostname field in onboarding (which hostnames of the zone belong to this repo)
 - [x] Findings table (verdict badge, route, attack class, event count, last seen), finding detail (reasoning, evidence with line links to GitHub, sample events)
-- [ ] Events explorer with cursor pagination and filters
+- [x] Events explorer with cursor pagination and filters
 
 ## M5 — Deploy
 - [ ] CDK stack (see SETUP §7 and `infra/CLAUDE.md`): API Lambda + HTTP API, worker Lambda + SQS + DLQ
