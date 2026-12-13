@@ -54,7 +54,7 @@ v1 is **static analysis only** (the LLM reads code). v2 adds **dynamic replay** 
 
 | Component | Where | Responsibility |
 |---|---|---|
-| `apps/web` | Vercel | Dashboard, onboarding (connect Cloudflare + install GitHub App), findings list. **Never touches the database or secrets directly.** Calls the API with the Clerk session token. |
+| `apps/web` | Vercel | Dashboard, onboarding (connect Cloudflare + install GitHub App), findings list. **Never touches the database or secrets directly.** Calls the API **only from the Next.js server** (server components, route handlers, server actions) with the Clerk session token; the browser never calls the API, so the API needs no CORS (DECISIONS #36). Strict CSP with a per-request nonce (Clerk's middleware). |
 | `services/backend` (api) | AWS Lambda + API Gateway HTTP API at `api.wafgap.com` | REST API (Fastify via `@fastify/aws-lambda`). Verifies Clerk JWTs, enforces project ownership, encrypts tokens via KMS, enqueues scans. |
 | `services/backend` (worker) | AWS Lambda, SQS-triggered | Processes SQS jobs: `tick`, `poll_project`, `analyze_finding`, `notify`, `prune`. Reserved concurrency 5 bounds DB connections and LLM spend rate. |
 | `packages/cloudflare` | library | GraphQL queries, pagination, response schemas. |

@@ -44,8 +44,8 @@ See ARCHITECTURE → Finding types.
 - [x] Two-user isolation tests for every project route
 
 ## M4 — Web dashboard
-- [ ] Next.js App Router + Clerk + Tailwind
-- [ ] Clerk setup: run docs/prompts/clerk-setup.md from inside apps/web after the Next.js app exists; at its checklist answer 'yes to 2 and 3, skip 1' (no Clerk plugin/MCP)
+- [x] Next.js App Router + Clerk + Tailwind
+- [x] Clerk setup: run docs/prompts/clerk-setup.md from inside apps/web after the Next.js app exists; at its checklist answer 'yes to 2 and 3, skip 1' (no Clerk plugin/MCP)
 - [ ] Onboarding: connect Cloudflare (zone id + token, with a "test connection" button), install the GitHub App, pick a repo
 - [ ] Hostname field in onboarding (which hostnames of the zone belong to this repo)
 - [ ] Findings table (verdict badge, route, attack class, event count, last seen), finding detail (reasoning, evidence with line links to GitHub, sample events)

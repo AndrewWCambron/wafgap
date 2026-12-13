@@ -1,6 +1,6 @@
 /** API contracts shared by web and backend (M3). */
 import { z } from 'zod';
-import { AttackClassSchema, CodeRefSchema, ConfidenceSchema, VerdictValueSchema } from './verdict.js';
+import { AttackClassSchema, CodeRefSchema, ConfidenceSchema, VerdictValueSchema } from './verdict';
 
 export const API_ERROR_CODES = [
   'unauthorized',

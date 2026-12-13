@@ -1,3 +1,3 @@
-export * from './verdict.js';
-export * from './retry.js';
-export * from './api.js';
+export * from './verdict';
+export * from './retry';
+export * from './api';
