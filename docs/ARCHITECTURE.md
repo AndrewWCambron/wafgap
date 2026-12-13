@@ -156,8 +156,9 @@ PATCH  /projects/:id                     { name?, pollEnabled?, slackWebhookUrl?
 DELETE /projects/:id                     deletes the encrypted token, events and findings
 POST   /projects/:id/scans               manual scan → 202 (429: one at a time, 1 per 10 min)
 GET    /projects/:id/scans?cursor&limit
-GET    /projects/:id/events?cursor&limit&path&attackClass&since&until
+GET    /projects/:id/events?cursor&limit&path&attackClass&since&until (?findingId= for one finding's events)
 GET    /projects/:id/findings?cursor&limit&verdict&status&path
+GET    /projects/:id/findings/:fid       one finding (404 if not in the user's project)
 PATCH  /projects/:id/findings/:fid       { status: 'open'|'fixed'|'false_positive'|'ignored' }
 GET    /projects/:id/dependency-findings?cursor&limit&exposure&status
 PATCH  /projects/:id/dependency-findings/:fid   { status }
