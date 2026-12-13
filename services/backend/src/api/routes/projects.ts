@@ -20,6 +20,7 @@ import {
 import { requireProject } from '../../auth/requireProject.js';
 import type { Database } from '../../db/client.js';
 import {
+  getFinding,
   listDependencyFindings,
   listEvents,
   listFindings,
@@ -89,6 +90,14 @@ export function projectRoutes(app: FastifyInstance, deps: { db: Database }): voi
     const q = parse(ListFindingsQuerySchema, req.query);
     const page = await listFindings(db, project.id, { ...q, cursor: decodeCursor(q.cursor, 'uuid') });
     return FindingPageSchema.parse({ items: page.items.map(findingDto), nextCursor: page.nextCursor });
+  });
+
+  app.get('/projects/:id/findings/:fid', async (req) => {
+    const project = await load(req);
+    const { fid } = parse(ChildParams, req.params);
+    const row = await getFinding(db, project.id, childId(fid));
+    if (!row) throw new NotFoundError('finding not found');
+    return findingDto(row);
   });
 
   app.patch('/projects/:id/findings/:fid', async (req) => {

@@ -24,3 +24,24 @@ export function parseCallbackParams(params: Record<string, string | string[] | u
   if (!code || !state || !/^[A-Za-z0-9_-]{1,100}$/.test(code) || state.length > 600) return null;
   return { code, state };
 }
+
+const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const SHA = /^[0-9a-f]{40}$/;
+const UNSAFE = /[\u0000-\u001f\u007f\\]/;
+
+/** Same rules as the backend's isSafeRepoPath: relative, no ./.. or empty segments. */
+export function isSafeRepoPath(path: string): boolean {
+  if (path.length === 0 || path.length > 1024 || UNSAFE.test(path)) return false;
+  return path.split("/").every((s) => s !== "" && s !== "." && s !== "..");
+}
+
+/**
+ * A link to lines of a file at a commit, or null when any part looks wrong (the file path comes
+ * from LLM output, already validated, but it is checked again here before it becomes a URL).
+ */
+export function blobUrl(repo: string, sha: string | null, file: string, startLine: number, endLine: number): string | null {
+  if (!sha || !SHA.test(sha) || !REPO.test(repo) || repo.split("/").some((p) => p === "." || p === "..") || !isSafeRepoPath(file)) return null;
+  if (!Number.isInteger(startLine) || !Number.isInteger(endLine) || startLine < 1 || endLine < startLine || endLine > 1_000_000) return null;
+  const path = file.split("/").map(encodeURIComponent).join("/");
+  return `https://github.com/${repo}/blob/${sha}/${path}#L${startLine}${endLine > startLine ? `-L${endLine}` : ""}`;
+}

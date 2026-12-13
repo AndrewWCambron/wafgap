@@ -30,6 +30,7 @@ export interface EventFilters {
   attackClass?: string | undefined;
   since?: string | undefined;
   until?: string | undefined;
+  findingId?: string | undefined;
 }
 
 export async function listEvents(db: Database, projectId: string, a: PageArgs & EventFilters) {
@@ -45,6 +46,8 @@ export async function listEvents(db: Database, projectId: string, a: PageArgs & 
   if (a.attackClass) q = q.where('attack_class', '=', a.attackClass);
   if (a.since) q = q.where('occurred_at', '>=', new Date(a.since));
   if (a.until) q = q.where('occurred_at', '<=', new Date(a.until));
+  // Still scoped by project_id above: another project's finding id matches nothing.
+  if (a.findingId) q = q.where('finding_id', '=', a.findingId);
   if (a.cursor) q = q.where(afterCursor('occurred_at', 'id', a.cursor, 'bigint'));
   const rows = await q.orderBy('occurred_at', 'desc').orderBy('id', 'desc').limit(a.limit + 1).execute();
   return finishPage(rows, a.limit);
@@ -74,6 +77,10 @@ export async function listFindings(db: Database, projectId: string, a: PageArgs 
   if (a.cursor) q = q.where(afterCursor('last_seen', 'id', a.cursor, 'uuid'));
   const rows = await q.orderBy('last_seen', 'desc').orderBy('id', 'desc').limit(a.limit + 1).execute();
   return finishPage(rows, a.limit);
+}
+
+export async function getFinding(db: Database, projectId: string, findingId: string) {
+  return db.selectFrom('findings').select(FINDING_COLUMNS).where('id', '=', findingId).where('project_id', '=', projectId).executeTakeFirst();
 }
 
 export async function setFindingStatus(db: Database, projectId: string, findingId: string, status: string) {

@@ -105,6 +105,8 @@ export const ListEventsQuerySchema = ListQuerySchema.extend({
   attackClass: AttackClassSchema.optional(),
   since: IsoDate.optional(),
   until: IsoDate.optional(),
+  /** Events grouped into this finding (the finding detail page's samples). */
+  findingId: z.uuid().optional(),
 });
 
 export const AttackEventSchema = z.object({

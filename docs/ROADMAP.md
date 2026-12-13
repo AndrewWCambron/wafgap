@@ -48,7 +48,7 @@ See ARCHITECTURE → Finding types.
 - [x] Clerk setup: run docs/prompts/clerk-setup.md from inside apps/web after the Next.js app exists; at its checklist answer 'yes to 2 and 3, skip 1' (no Clerk plugin/MCP)
 - [x] Onboarding: connect Cloudflare (zone id + token, with a "test connection" button), install the GitHub App, pick a repo
 - [x] Hostname field in onboarding (which hostnames of the zone belong to this repo)
-- [ ] Findings table (verdict badge, route, attack class, event count, last seen), finding detail (reasoning, evidence with line links to GitHub, sample events)
+- [x] Findings table (verdict badge, route, attack class, event count, last seen), finding detail (reasoning, evidence with line links to GitHub, sample events)
 - [ ] Events explorer with cursor pagination and filters
 
 ## M5 — Deploy

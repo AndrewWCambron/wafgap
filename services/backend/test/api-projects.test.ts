@@ -5,6 +5,7 @@ import {
   AttackEventPageSchema,
   DependencyFindingPageSchema,
   FindingPageSchema,
+  FindingSchema,
   ProjectListSchema,
   ProjectSchema,
   ScanPageSchema,
@@ -86,6 +87,8 @@ test('SECURITY: every project route is a 404 for another user, and changes nothi
     ['GET', `/projects/${pid}/scans`],
     ['GET', `/projects/${pid}/events`],
     ['GET', `/projects/${pid}/findings`],
+    ['GET', `/projects/${pid}/findings/${findingId}`],
+    ['GET', `/projects/${pid}/events?findingId=${findingId}`],
     ['PATCH', `/projects/${pid}/findings/${findingId}`, { status: 'ignored' }],
     ['GET', `/projects/${pid}/dependency-findings`],
     ['PATCH', `/projects/${pid}/dependency-findings/${depId}`, { status: 'ignored' }],
@@ -111,6 +114,11 @@ test('SECURITY: a child id from another project of the same user is a 404', asyn
   const p1 = await seedProject(db, alice.userId);
   const p2 = await seedProject(db, alice.userId);
   const { findingId, depId } = await seedData(p1);
+  for (const url of [`/projects/${p2}/findings/${findingId}`, `/projects/${p1}/findings/not-a-uuid`]) {
+    assert.equal((await call(alice, 'GET', url)).statusCode, 404, `GET ${url}`);
+  }
+  const crossEvents = AttackEventPageSchema.parse((await call(alice, 'GET', `/projects/${p2}/events?findingId=${findingId}`)).json());
+  assert.deepEqual(crossEvents.items, [], "another project's finding id matches no events");
   for (const url of [`/projects/${p2}/findings/${findingId}`, `/projects/${p2}/dependency-findings/${depId}`, `/projects/${p1}/findings/not-a-uuid`]) {
     assert.equal((await call(alice, 'PATCH', url, { status: 'fixed' })).statusCode, 404, url);
   }
@@ -268,4 +276,21 @@ test('PATCH finding status: valid values only; strict body', async () => {
   }
   const filtered = FindingPageSchema.parse((await call(alice, 'GET', `/projects/${pid}/findings?status=false_positive`)).json());
   assert.deepEqual(filtered.items.map((f) => f.id), [findingId]);
+});
+
+test('GET finding detail and events filtered by finding', async () => {
+  const alice = await seedUser(db, users);
+  const pid = await seedProject(db, alice.userId);
+  const { findingId } = await seedData(pid);
+  // An event in the same project that is not part of the finding.
+  await db.insertInto('attack_events').values({ project_id: pid, request_id: 'other', occurred_at: new Date(), action: 'block', source: 'firewallCustom', attack_class: 'xss', path: '/x' }).execute();
+  const res = await call(alice, 'GET', `/projects/${pid}/findings/${findingId}`);
+  assert.equal(res.statusCode, 200, res.body);
+  const f = FindingSchema.parse(res.json());
+  assert.deepEqual([f.id, f.routePattern, f.eventCount, f.codeRefs.length], [findingId, '/api/search', 3, 1]);
+  const ev = AttackEventPageSchema.parse((await call(alice, 'GET', `/projects/${pid}/events?findingId=${findingId}`)).json());
+  assert.equal(ev.items.length, 3);
+  assert.ok(ev.items.every((e) => e.findingId === findingId));
+  assert.equal((await call(alice, 'GET', `/projects/${pid}/events?findingId=nope`)).statusCode, 400);
+  assert.equal((await call(alice, 'GET', `/projects/${pid}/findings/00000000-0000-4000-8000-000000000000`)).statusCode, 404);
 });
