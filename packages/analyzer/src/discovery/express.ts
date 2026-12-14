@@ -553,3 +553,58 @@ export function discoverExpressRoutes(files: readonly SourceFile[]): DiscoveryRe
   routes.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.pattern.localeCompare(b.pattern));
   return { routes, warnings };
 }
+
+// --- files for one analysis ------------------------------------------------------------------
+/** Relative module specifiers a file imports (import, export … from, require, import()). */
+function relativeSpecifiers(file: SourceFile): string[] {
+  let ast: N;
+  try {
+    ast = parse(file.content, { sourceType: 'unambiguous', errorRecovery: true, plugins: parserPlugins(file.path) }) as unknown as N;
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  walk(ast, (n) => {
+    let spec: string | null = null;
+    if ((n.type === 'ImportDeclaration' || n.type === 'ExportNamedDeclaration' || n.type === 'ExportAllDeclaration') && n.source) {
+      spec = n.source.value;
+    } else if (n.type === 'CallExpression' && n.arguments[0]?.type === 'StringLiteral' && (idName(n.callee) === 'require' || n.callee.type === 'Import')) {
+      spec = n.arguments[0].value;
+    } else if (n.type === 'ImportExpression' && n.source?.type === 'StringLiteral') {
+      spec = n.source.value;
+    }
+    if (typeof spec === 'string' && spec.startsWith('.') && !out.includes(spec)) out.push(spec);
+  });
+  return out;
+}
+
+/** normalizePosix clamps '..' at the repo root; an import that climbs past it is ignored. */
+function climbsAboveRoot(fromFile: string, spec: string): boolean {
+  let depth = 0;
+  for (const seg of `${dirname(fromFile)}/${spec}`.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    depth += seg === '..' ? -1 : 1;
+    if (depth < 0) return true;
+  }
+  return false;
+}
+
+/**
+ * The files sent to the LLM for one route: the handler file first, then the local files it
+ * imports directly, in import order, up to `max` (the prompt's MAX_FILES). Deterministic: the
+ * same repo and handler always give the same list. Paths not in `files` are ignored.
+ */
+export function analysisFiles(handlerPath: string, files: readonly SourceFile[], max = 4): SourceFile[] {
+  const byPath = new Map(files.map((f) => [f.path, f]));
+  const handler = byPath.get(handlerPath);
+  if (!handler) return [];
+  const known = new Set(byPath.keys());
+  const out = [handler];
+  for (const spec of relativeSpecifiers(handler)) {
+    if (out.length >= max) break;
+    if (climbsAboveRoot(handler.path, spec)) continue;
+    const target = resolveModule(handler.path, spec, known);
+    if (target && !out.some((f) => f.path === target)) out.push(byPath.get(target)!);
+  }
+  return out;
+}

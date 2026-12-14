@@ -19,9 +19,9 @@ src/
   github/             createGitHubClient: app JWT, repo-scoped cached installation tokens, getInstallation/getHeadSha/getTree/getFileAtRef (validated inputs, capped responses); webhook signature check. Pass ids, never tokens
   cloudflare/         wires createCloudflareClient (@wafgap/cloudflare: fetch, pagination, retries) with the decrypted token
   llm/                provider client implementing analyzer's interface
-  jobs/               pollProject.ts, analyzeFinding.ts, notify.ts, prune.ts, tick.ts
+  jobs/               pollProject.ts, planAnalyses.ts, analyzeFinding.ts, checkDependencies.ts, maintenance.ts (tick, prune); notify.ts in M6
   api/                app.ts, lambda.ts, local.ts, routes/ (one file per resource)
-  worker/             lambda.ts: parse each SQS record with zod, dispatch, return partial batch failures
+  worker/             runner.ts (createJobRunner: one job, shared with dev:api), sqs.ts (handleSqsBatch: zod-parse each record, partial batch failures), lambda.ts (M5)
 ```
 
 Lambda rules:

@@ -17,6 +17,11 @@ const ConfigSchema = z.object({
     .refine((v) => URL.canParse(v), 'must be a valid URL'),
   /** THREAT_MODEL T2: findings beyond this per project are stored but marked cap_reached. */
   MAX_FINDINGS_PER_PROJECT: z.coerce.number().int().positive().default(100),
+  /** THREAT_MODEL T2 / rule 6: LLM analyses per project per UTC day, and across all projects. */
+  MAX_ANALYSES_PER_PROJECT_PER_DAY: z.coerce.number().int().nonnegative().default(20),
+  MAX_ANALYSES_GLOBAL_PER_DAY: z.coerce.number().int().nonnegative().default(500),
+  /** Optional model override; the analyzer's default otherwise. */
+  LLM_MODEL: z.string().min(1).max(100).optional(),
   /** Local only: 32 random bytes, base64 (`openssl rand -base64 32`). Refused in production. */
   DEV_TOKEN_KEY: z.string().optional(),
   /** M5: the CDK-created KMS key that encrypts WAF credentials. Required in production. */
