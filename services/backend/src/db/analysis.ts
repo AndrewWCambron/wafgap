@@ -49,6 +49,22 @@ export async function findingsForPlanning(db: Database, projectId: string, ids: 
   return rows.map(toFinding);
 }
 
+/** Leftovers to analyze after a poll: never analyzed and never noted (capped, handler or route gone). */
+export const MAX_LEFTOVERS_PER_POLL = 20;
+export async function unanalyzedFindingIds(db: Database, projectId: string, limit = MAX_LEFTOVERS_PER_POLL): Promise<string[]> {
+  const rows = await db
+    .selectFrom('findings')
+    .select('id')
+    .where('project_id', '=', projectId)
+    .where('verdict', 'is', null)
+    .where('analysis_note', 'is', null)
+    .orderBy('first_seen', 'asc')
+    .orderBy('id')
+    .limit(limit)
+    .execute();
+  return rows.map((r) => r.id);
+}
+
 export async function getFindingForAnalysis(db: Database, projectId: string, findingId: string): Promise<FindingForAnalysis | null> {
   const r = await db.selectFrom('findings').select(COLUMNS).where('id', '=', findingId).where('project_id', '=', projectId).executeTakeFirst();
   return r ? toFinding(r) : null;

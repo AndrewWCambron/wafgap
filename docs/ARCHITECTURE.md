@@ -116,10 +116,11 @@ poll_project(project_id)
      Routes come from the repo at HEAD of the default branch, read through the GitHub App
      only when a page has events (a quiet project costs no GitHub requests): at most 300
      source files / 8 MB per commit, cached per commit in the instance (DECISIONS #40).
-  6. For the findings this run touched, in event-count order: pick the files to send
+  6. For the findings this run touched, plus up to 20 leftovers never analyzed (skipped
+     while the day's cap was full; only when there is room today), in event-count order: pick the files to send
      (analysisFiles: the handler file, then the local files it imports, max 4). Enqueue
      analyze_finding(project, finding, scan, commit, files) unless the finding is capped,
-     its route isn't in the repo, or it was already analyzed with the same files and
+     its route isn't in the repo (noted 'route_not_in_repo', not retried as a leftover), or it was already analyzed with the same files and
      contents (fingerprint). Stop at today's remaining cap.
      If dependency findings were touched, enqueue check_dependencies(project).
 

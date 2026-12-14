@@ -6,13 +6,14 @@ import { discoverExpressRoutes, type LlmClient, type RouteDef } from '@wafgap/an
 import type { CloudflareClient } from '@wafgap/cloudflare';
 import type { OsvClient } from '@wafgap/osv';
 import type { Database } from '../db/client.js';
-import type { Project } from '../db/projects.js';
+import { unanalyzedFindingIds } from '../db/analysis.js';
+import { getProjectForJob, type Project } from '../db/projects.js';
 import { NotFoundError } from '../errors.js';
 import type { RepoReader, RepoSnapshot } from '../github/repo.js';
 import { analyzeFinding } from '../jobs/analyzeFinding.js';
 import { checkDependencies } from '../jobs/checkDependencies.js';
 import { prune, tick } from '../jobs/maintenance.js';
-import { planAnalyses, type AnalysisLimits } from '../jobs/planAnalyses.js';
+import { analysisRoom, planAnalyses, type AnalysisLimits } from '../jobs/planAnalyses.js';
 import { pollProject } from '../jobs/pollProject.js';
 import type { Job, JobQueue } from '../jobs/queue.js';
 
@@ -71,13 +72,26 @@ export function createJobRunner(deps: WorkerDeps): (job: Job) => Promise<void> {
     }
     if (result.skipped) return;
     if (!result.done) await queue.enqueue({ type: 'poll_project', projectId: job.projectId });
+
+    // Plan analyses for the findings this run touched, plus leftovers that were never analyzed
+    // (skipped while the day's cap was full, or while analysis was off). Leftovers only when an
+    // LLM is configured and there is room today, so a full cap costs no GitHub requests.
+    const leftovers =
+      deps.llm && deps.repo && (await analysisRoom(db, job.projectId, now(), deps.limits)) > 0
+        ? (await unanalyzedFindingIds(db, job.projectId)).filter((id) => !result.findingIds.includes(id))
+        : [];
+    const ids = [...result.findingIds, ...leftovers];
+    if (snapshot === null && leftovers.length > 0) {
+      const project = await getProjectForJob(db, job.projectId);
+      if (project) await getRoutes(project);
+    }
     const snap = snapshot as RepoSnapshot | null;
-    if (snap && result.findingIds.length > 0) {
+    if (snap && ids.length > 0) {
       const queued = await planAnalyses(
         { db, queue, now, limits: deps.limits },
-        { projectId: job.projectId, scanId: result.scanId, findingIds: result.findingIds, snapshot: snap, routes },
+        { projectId: job.projectId, scanId: result.scanId, findingIds: ids, snapshot: snap, routes },
       );
-      if (queued) log('analyses queued', { projectId: job.projectId, queued });
+      if (queued) log('analyses queued', { projectId: job.projectId, queued, leftovers: leftovers.length });
     }
     if (result.dependencyFindingsTouched > 0 && deps.repo) await queue.enqueue({ type: 'check_dependencies', projectId: job.projectId });
   }

@@ -5,9 +5,17 @@
  */
 import { analysisFiles, MAX_FILES, type RouteDef } from '@wafgap/analyzer';
 import type { Database } from '../db/client.js';
-import { analysesToday, findingsForPlanning, type FindingForAnalysis } from '../db/analysis.js';
+import { analysesToday, findingsForPlanning, noteUnanalyzable, type FindingForAnalysis } from '../db/analysis.js';
 import { filesFingerprint, type RepoSnapshot } from '../github/repo.js';
 import type { JobQueue } from './queue.js';
+
+export const ROUTE_NOT_IN_REPO = 'route_not_in_repo';
+
+/** Today's remaining analyses for a project: the smaller of the two caps' room. */
+export async function analysisRoom(db: Database, projectId: string, now: Date, limits: AnalysisLimits): Promise<number> {
+  const used = await analysesToday(db, projectId, now);
+  return Math.min(limits.perProjectPerDay - used.project, limits.globalPerDay - used.global);
+}
 
 export interface AnalysisLimits {
   perProjectPerDay: number;
@@ -31,15 +39,17 @@ export async function planAnalyses(
 ): Promise<number> {
   const findings = await findingsForPlanning(deps.db, input.projectId, input.findingIds);
   if (findings.length === 0) return 0;
-  const used = await analysesToday(deps.db, input.projectId, deps.now());
-  let room = Math.min(deps.limits.perProjectPerDay - used.project, deps.limits.globalPerDay - used.global);
+  let room = await analysisRoom(deps.db, input.projectId, deps.now(), deps.limits);
   let queued = 0;
   for (const f of findings) {
     if (room <= 0) break;
     const route = routeForFinding(f, input.routes);
-    if (!route) continue;
-    const files = analysisFiles(route.file, input.snapshot.sources, MAX_FILES);
-    if (files.length === 0) continue;
+    const files = route ? analysisFiles(route.file, input.snapshot.sources, MAX_FILES) : [];
+    if (files.length === 0) {
+      // Not retried as a leftover; a new event on the finding reconsiders it.
+      await noteUnanalyzable(deps.db, input.projectId, f.id, ROUTE_NOT_IN_REPO);
+      continue;
+    }
     if (f.verdict !== null && f.analyzedFileSha === filesFingerprint(files)) continue;
     await deps.queue.enqueue({
       type: 'analyze_finding',

@@ -347,3 +347,42 @@ test('SQS batch: malformed messages dropped, failures reported per message, body
   assert.deepEqual(ran, ['tick', 'prune']);
   assert.ok(!logs.join('\n').includes('SECRET'));
 });
+
+test('leftovers: findings skipped while analysis was off are analyzed on a later quiet poll; routes gone are noted once', async () => {
+  const s = await setup({ llm: null });
+  await s.run({ type: 'poll_project', projectId: s.projectId });
+  assert.equal(s.llmCalls.n, 0);
+  s.queue.jobs.length = 0;
+
+  // Analysis back on: a poll with no new events still plans the two leftovers.
+  const llmCalls = { n: 0 };
+  const on = createJobRunner({ ...s.deps, llm: fakeLlm(llmCalls) });
+  await on({ type: 'poll_project', projectId: s.projectId });
+  const queued = s.queue.jobs.filter((j) => j.type === 'analyze_finding');
+  assert.equal(queued.length, 2);
+  for (const j of queued) await on(j);
+  assert.equal(llmCalls.n, 2);
+  const left = await db.selectFrom('findings').select('id').where('project_id', '=', s.projectId).where('verdict', 'is', null).execute();
+  assert.equal(left.length, 0);
+
+  // A finding whose route is no longer in the repo: noted, then not retried as a leftover.
+  await db.insertInto('findings').values({ project_id: s.projectId, route_pattern: '/api/removed', method: 'GET', attack_class: 'sqli', event_count: 1, first_seen: NOW, last_seen: NOW }).execute();
+  s.queue.jobs.length = 0;
+  await on({ type: 'poll_project', projectId: s.projectId });
+  assert.equal(s.queue.jobs.filter((j) => j.type === 'analyze_finding').length, 0);
+  const removed = await db.selectFrom('findings').select('analysis_note').where('project_id', '=', s.projectId).where('route_pattern', '=', '/api/removed').executeTakeFirstOrThrow();
+  assert.equal(removed.analysis_note, 'route_not_in_repo');
+  const ghBefore = s.ghCalls.length;
+  await on({ type: 'poll_project', projectId: s.projectId });
+  assert.equal(s.ghCalls.length, ghBefore, 'no leftovers left: a quiet poll makes no GitHub requests');
+});
+
+test('leftovers: none planned while the day\'s cap is full (no GitHub requests either)', async () => {
+  const s = await setup({ llm: null, limits: { perProjectPerDay: 0, globalPerDay: 1_000_000 } });
+  await s.run({ type: 'poll_project', projectId: s.projectId });
+  const ghBefore = s.ghCalls.length;
+  s.queue.jobs.length = 0;
+  await createJobRunner({ ...s.deps, llm: fakeLlm({ n: 0 }) })({ type: 'poll_project', projectId: s.projectId });
+  assert.equal(s.queue.jobs.length, 0);
+  assert.equal(s.ghCalls.length, ghBefore);
+});
