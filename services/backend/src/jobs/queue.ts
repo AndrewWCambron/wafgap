@@ -3,9 +3,30 @@
  * parses each message with JobSchema. Locally, inlineJobQueue runs the job in-process.
  */
 import { z } from 'zod';
+import { MAX_FILES } from '@wafgap/analyzer';
+import { isSafeRepoPath } from '../github/paths.js';
 
 export const JobSchema = z.discriminatedUnion('type', [
+  /** Scheduler (EventBridge, every 15 min): queue poll_project for due projects. */
+  z.strictObject({ type: z.literal('tick') }),
+  /** Scheduler (daily): delete events past retention. */
+  z.strictObject({ type: z.literal('prune') }),
+  /** scanId: a manual scan the API queued. Without it, a scheduled poll creates its own scan. */
   z.strictObject({ type: z.literal('poll_project'), projectId: z.uuid(), scanId: z.uuid().optional() }),
+  /**
+   * One LLM analysis. Planned by poll_project from its repo snapshot: the commit and the exact
+   * files to send (handler first). Paths, not contents; the job reads them at that commit.
+   */
+  z.strictObject({
+    type: z.literal('analyze_finding'),
+    projectId: z.uuid(),
+    findingId: z.uuid(),
+    scanId: z.uuid(),
+    commitSha: z.string().regex(/^[0-9a-f]{40}$/),
+    files: z.array(z.string().max(1024).refine(isSafeRepoPath, 'unsafe path')).min(1).max(MAX_FILES),
+  }),
+  /** Re-check the project's dependency findings against its lockfiles at HEAD and OSV. */
+  z.strictObject({ type: z.literal('check_dependencies'), projectId: z.uuid() }),
 ]);
 export type Job = z.infer<typeof JobSchema>;
 

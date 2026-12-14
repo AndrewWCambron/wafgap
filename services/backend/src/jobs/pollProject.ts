@@ -19,7 +19,10 @@ export interface PollDeps {
   createCfClient: (token: string) => CloudflareClient;
   /** M1: the dev token from .env. M3+: KMS decrypt. The token stays in memory only. */
   getCfToken: (project: Project) => Promise<string>;
-  /** M1: [] or a dev routes file. M2+: route discovery from the repo. */
+  /**
+   * Route discovery from the repo. Called at most once per poll, and only when there are events
+   * to match, so a quiet project costs no GitHub requests.
+   */
   getRoutes: (project: Project) => Promise<RouteDef[]>;
   maxFindings: number;
   /** Stop between pages after this long (default 3 min, well under the 5 min worker timeout). */
@@ -38,6 +41,8 @@ export interface PollResult {
   findingsTouched: number;
   /** Dependency findings (CVE/GHSA IDs) created or updated. */
   dependencyFindingsTouched: number;
+  /** Ids of the findings this run created or updated (for planning analyses). */
+  findingIds: string[];
   droppedOffHost: number;
   cursor: Date | null;
 }
@@ -65,7 +70,7 @@ export async function pollProject(
   if (opts.scanId) {
     if (!(await claimScan(db, project.id, opts.scanId, startedAt))) {
       log('poll_project skipped: scan not queued', { projectId: project.id, scanId: opts.scanId });
-      return { scanId: opts.scanId, skipped: true, done: true, eventsFetched: 0, eventsInserted: 0, findingsTouched: 0, dependencyFindingsTouched: 0, droppedOffHost: 0, cursor: project.lastEventAt };
+      return { scanId: opts.scanId, skipped: true, done: true, eventsFetched: 0, eventsInserted: 0, findingsTouched: 0, dependencyFindingsTouched: 0, findingIds: [], droppedOffHost: 0, cursor: project.lastEventAt };
     }
     scanId = opts.scanId;
   } else scanId = await createScan(db, project.id, opts.trigger ?? 'manual', startedAt);
@@ -78,7 +83,7 @@ export async function pollProject(
   try {
     token = await deps.getCfToken(project);
     const cf = deps.createCfClient(token);
-    const routes = await deps.getRoutes(project);
+    let routes: RouteDef[] | null = null;
     const settings = await cf.fetchZoneSettings(project.cfZoneId);
     const since =
       project.lastEventAt ?? new Date(now().getTime() - settings.notOlderThan * 1000 + FIRST_POLL_MARGIN_MS);
@@ -92,7 +97,8 @@ export async function pollProject(
     })) {
       totals.eventsFetched += page.events.length + page.dropped;
       totals.droppedOffHost += page.dropped;
-      const prepared = prepareEvents(page.events, routes);
+      if (routes === null && page.events.length > 0) routes = await deps.getRoutes(project);
+      const prepared = prepareEvents(page.events, routes ?? []);
 
       // One transaction per page: events, findings and cursor commit together or not at all.
       // Totals are only added after the commit, so a rolled-back page isn't counted.
@@ -141,7 +147,7 @@ export async function pollProject(
     });
     const counts = { findingsTouched: touched.size, dependencyFindingsTouched: depTouched.size };
     log('poll_project finished', { projectId: project.id, scanId, done, ...totals, ...counts });
-    return { scanId, done, ...totals, ...counts, cursor };
+    return { scanId, done, ...totals, ...counts, findingIds: [...touched], cursor };
   } catch (err) {
     const error = safeErrorText(err, token);
     await finishScan(db, scanId, {

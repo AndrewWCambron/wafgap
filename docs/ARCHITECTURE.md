@@ -87,8 +87,8 @@ Free-plan users mostly see managed-rule CVE events: the Free Managed Ruleset tar
 
 ```
 tick (every 15 min, from EventBridge)
-  └─ for each project where poll_enabled and last_polled_at is old enough:
-       enqueue poll_project(project_id)
+  └─ for each project where poll_enabled, last_polled_at is 15+ min old and no scan is
+     queued or running (oldest first, at most 200 per tick): enqueue poll_project(project_id)
 
 poll_project(project_id)
   1. Decrypt the CF token (KMS). Read zone settings (maxDuration, maxPageSize, notOlderThan).
@@ -113,16 +113,32 @@ poll_project(project_id)
      The same transaction upserts dependency_findings from the CVE/GHSA IDs that the inserted
      managed-rule events name (extractVulnIds), with the same counting rules and cap
      (check_note 'cap_reached').
-  6. Enqueue analyze_finding for findings that are new, or whose handler file
-     changed (new commit SHA), and that are under the daily analysis cap.
+     Routes come from the repo at HEAD of the default branch, read through the GitHub App
+     only when a page has events (a quiet project costs no GitHub requests): at most 300
+     source files / 8 MB per commit, cached per commit in the instance (DECISIONS #40).
+  6. For the findings this run touched, plus up to 20 leftovers never analyzed (skipped
+     while the day's cap was full; only when there is room today), in event-count order: pick the files to send
+     (analysisFiles: the handler file, then the local files it imports, max 4). Enqueue
+     analyze_finding(project, finding, scan, commit, files) unless the finding is capped,
+     its route isn't in the repo (noted 'route_not_in_repo', not retried as a leftover), or it was already analyzed with the same files and
+     contents (fingerprint). Stop at today's remaining cap.
+     If dependency findings were touched, enqueue check_dependencies(project).
 
-analyze_finding(finding_id)
-  1. Fetch the handler source at HEAD of the default branch (GitHub App installation token).
-  2. Build the prompt (sanitized sample events + numbered code). Call the LLM (no tools) with
-     structured outputs that return the verdict JSON.
-  3. Validate the verdict (zod + evidence-line checks). On failure: verdict = 'unclear'.
-  4. Save the verdict, model, prompt_version and commit SHA. Enqueue notify if the verdict
-     is likely_exposed and changed.
+analyze_finding(project_id, finding_id, scan_id, commit_sha, files)
+  1. Load the finding through its project (another project's finding id finds nothing).
+  2. Read the files at that commit. Handler gone → analysis_note 'handler_not_found'.
+     Same fingerprint as the stored analysis → stop (a replay does nothing).
+  3. Reserve one analysis on the scan row (both daily caps, DECISIONS #39). No room → stop.
+  4. Build the prompt (sanitized sample events + numbered code). Call the LLM (no tools) with
+     structured outputs that return the verdict JSON. Add token usage to the scan row.
+  5. Validate the verdict (acceptAnalysis → validateVerdict). On failure: verdict = 'unclear'.
+  6. Save the verdict, model, prompt_version, commit SHA and file fingerprint. (M6: enqueue
+     notify if the verdict is likely_exposed and changed.)
+
+check_dependencies(project_id)
+  Read the lockfiles at HEAD; for each dependency finding not checked at this commit (or
+  checked 24 h+ ago), look its CVE/GHSA ID up on OSV and record exposed / not exposed with
+  the fixed version. 50 per run; more → another job.
 
 notify(finding_id)
   Create or update ONE GitHub Issue per finding (a hidden marker comment in the body

@@ -12,8 +12,11 @@ import { createGitHubClient } from '../github/client.js';
 import { createGitHubOAuth } from '../github/oauth.js';
 import { createCloudflareClient } from '@wafgap/cloudflare';
 import { createTokenCipher, decryptingTokenSource, type TokenCipher } from '../crypto/index.js';
-import { pollProject } from '../jobs/pollProject.js';
-import { inlineJobQueue } from '../jobs/queue.js';
+import { inlineJobQueue, type Job } from '../jobs/queue.js';
+import { createRepoReader } from '../github/repo.js';
+import { createLlm } from '../llm/anthropic.js';
+import { createOsvClient } from '@wafgap/osv';
+import { createJobRunner } from '../worker/runner.js';
 
 try {
   process.loadEnvFile(fileURLToPath(new URL('../../../../.env', import.meta.url)));
@@ -47,29 +50,32 @@ try {
   console.warn('DEV_TOKEN_KEY is not set: POST /projects and POST /projects/:id/scans are disabled.');
 }
 const createCfClient = (token: string) => createCloudflareClient({ token });
-const writes = cipher && {
-  cipher,
-  createCfClient,
-  // M5 replaces this with SQS. Routes come from the local setup until route discovery from
-  // GitHub lands with the worker jobs, so a local manual scan ingests events without routes.
-  queue: inlineJobQueue(
-    (job) =>
-      pollProject(
-        job.projectId,
-        {
-          db,
-          now: () => new Date(),
-          createCfClient,
-          getCfToken: decryptingTokenSource(db, cipher!),
-          getRoutes: async () => [],
-          maxFindings: config.MAX_FINDINGS_PER_PROJECT,
-          log: (m, meta) => console.log(m, meta ?? ''),
-        },
-        { trigger: 'manual', ...(job.scanId ? { scanId: job.scanId } : {}) },
-      ),
-    (err) => console.error('job failed:', err instanceof Error ? err.name : 'error'),
-  ),
-};
+// Local jobs run in this process, the same code the worker runs. Analysis calls the LLM and costs
+// money, so it only runs locally when DEV_RUN_ANALYSIS=true.
+const runAnalysis = process.env.DEV_RUN_ANALYSIS === 'true';
+const log = (m: string, meta?: Record<string, unknown>) => console.log(m, meta ?? '');
+let runJob: ((job: Job) => Promise<void>) | undefined;
+const queue = inlineJobQueue(
+  (job) => runJob!(job),
+  (err, job) => console.error(`job ${job.type} failed:`, err instanceof Error ? err.name : 'error'),
+);
+const writes = cipher && { cipher, createCfClient, queue };
+if (cipher) {
+  runJob = createJobRunner({
+    db,
+    now: () => new Date(),
+    queue,
+    createCfClient,
+    getCfToken: decryptingTokenSource(db, cipher),
+    repo: github ? createRepoReader(github.client) : null,
+    llm: runAnalysis ? createLlm({ apiKey: process.env.LLM_API_KEY || undefined, model: config.LLM_MODEL }) : null,
+    osv: createOsvClient(),
+    maxFindings: config.MAX_FINDINGS_PER_PROJECT,
+    limits: { perProjectPerDay: config.MAX_ANALYSES_PER_PROJECT_PER_DAY, globalPerDay: config.MAX_ANALYSES_GLOBAL_PER_DAY },
+    log,
+  });
+}
+if (!runAnalysis) console.warn('DEV_RUN_ANALYSIS is not true: scans queue analyses but they are skipped (no LLM calls).');
 if (!github) console.warn('GitHub linking variables are not set: the /github linking and repo routes are disabled.');
 const app = buildApp({
   db,
