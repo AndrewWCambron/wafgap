@@ -26,6 +26,8 @@ const ConfigSchema = z.object({
   DEV_TOKEN_KEY: z.string().optional(),
   /** M5: the CDK-created KMS key that encrypts WAF credentials. Required in production. */
   KMS_KEY_ARN: z.string().optional(),
+  /** M5: the jobs queue. Required in production (API: manual scans; worker: follow-up jobs). */
+  QUEUE_URL: z.string().refine((v) => URL.canParse(v) && new URL(v).protocol === 'https:', 'must be an https URL').optional(),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
@@ -120,6 +122,7 @@ const ApiConfigSchema = ConfigSchema.extend({
     .optional(),
 })
   .refine((c) => c.NODE_ENV !== 'production' || c.GITHUB_APP_WEBHOOK_SECRET, { message: 'required in production', path: ['GITHUB_APP_WEBHOOK_SECRET'] })
+  .refine((c) => c.NODE_ENV !== 'production' || c.QUEUE_URL, { message: 'required in production', path: ['QUEUE_URL'] })
   .superRefine((c, ctx) => {
     const set = GITHUB_LINK_VARS.filter((k) => c[k] !== undefined);
     if (set.length === GITHUB_LINK_VARS.length || (set.length === 0 && c.NODE_ENV !== 'production')) return;
@@ -133,6 +136,29 @@ export type ApiConfig = z.infer<typeof ApiConfigSchema>;
 /** Config for the API (the CLIs use loadConfig and don't need the Clerk variables). */
 export function loadApiConfig(env: Record<string, string | undefined> = process.env): ApiConfig {
   const parsed = ApiConfigSchema.safeParse(env);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
+    throw new ConfigError(`Invalid configuration: ${problems.join('; ')}`);
+  }
+  return parsed.data;
+}
+
+const WorkerConfigSchema = ConfigSchema.extend({
+  GITHUB_APP_CLIENT_ID: GitHubAppConfigSchema.shape.GITHUB_APP_CLIENT_ID.optional(),
+  GITHUB_APP_PRIVATE_KEY: GitHubAppConfigSchema.shape.GITHUB_APP_PRIVATE_KEY.optional(),
+  /** Secret. The worker's LLM key (Anthropic). */
+  LLM_API_KEY: z.string().min(1).optional(),
+}).superRefine((c, ctx) => {
+  if (c.NODE_ENV !== 'production') return;
+  for (const k of ['QUEUE_URL', 'KMS_KEY_ARN', 'GITHUB_APP_CLIENT_ID', 'GITHUB_APP_PRIVATE_KEY', 'LLM_API_KEY'] as const) {
+    if (!c[k]) ctx.addIssue({ code: 'custom', path: [k], message: 'required in production' });
+  }
+});
+export type WorkerConfig = z.infer<typeof WorkerConfigSchema>;
+
+/** Config for the SQS worker. */
+export function loadWorkerConfig(env: Record<string, string | undefined> = process.env): WorkerConfig {
+  const parsed = WorkerConfigSchema.safeParse(env);
   if (!parsed.success) {
     const problems = parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
     throw new ConfigError(`Invalid configuration: ${problems.join('; ')}`);

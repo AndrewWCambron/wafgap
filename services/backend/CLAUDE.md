@@ -12,7 +12,7 @@ Suggested layout (create as needed, don't scaffold empty folders):
 ```
 src/
   config.ts           zod-parsed env; throw at init if invalid
-  deps.ts             builds { db, cf, gh, llm, cipher, now } once per Lambda instance (module scope)
+  deps.ts             buildApiDeps / buildWorkerDeps: config (+ the JSON secret via aws/secrets.ts withSecrets) → clients, once per Lambda instance (module scope)
   db/                 kysely instance, generated types, repositories (snake ↔ camel mapping here)
   auth/               Clerk JWT verification → { userId }; requireProject()
   crypto/             TokenCipher: KmsTokenCipher (prod), DevTokenCipher (local, refuses NODE_ENV=production); createTokenCipher(config); decryptingTokenSource(db, cipher) for jobs. Always pass { projectId }
@@ -20,8 +20,8 @@ src/
   cloudflare/         wires createCloudflareClient (@wafgap/cloudflare: fetch, pagination, retries) with the decrypted token
   llm/                provider client implementing analyzer's interface
   jobs/               pollProject.ts, planAnalyses.ts, analyzeFinding.ts, checkDependencies.ts, maintenance.ts (tick, prune); notify.ts in M6
-  api/                app.ts, lambda.ts, local.ts, routes/ (one file per resource)
-  worker/             runner.ts (createJobRunner: one job, shared with dev:api), sqs.ts (handleSqsBatch: zod-parse each record, partial batch failures), lambda.ts (M5)
+  api/                app.ts, lambda.ts (entry) + lambdaHandler.ts (@fastify/aws-lambda adapter: base64 bodies decoded to bytes, comma query parsing off), local.ts, routes/
+  worker/             runner.ts (createJobRunner: one job, shared with dev:api), sqs.ts (handleSqsBatch: zod-parse each record, partial batch failures), lambda.ts (entry)
 ```
 
 Lambda rules:
