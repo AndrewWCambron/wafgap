@@ -117,9 +117,9 @@ You need traffic to analyze. The demo app lives in a separate private repo, `And
 
 ## 7. AWS **[M5]**
 You run these; Claude never runs `cdk deploy` (infra/CLAUDE.md).
-- [ ] Region `us-east-1`. AWS credentials on this machine (`aws login` or `aws configure sso`); `aws sts get-caller-identity` shows the right account
+- [ ] Region **`us-east-1`** (next to the Supabase project), set by `region` in `deploy.config.json`, not by your profile. The organization's `AdvancedModeRegionRestriction` SCP used to deny regional services in us-east-1; its `UsEast1Partitional` statement was removed (2026-12-15). It still denies regions other than us-east-1, us-east-2 and us-west-2 (us-west-2 only for SSO and a few others). The account's Lambda concurrency limit is 10 (raise it in Service Quotas when needed). AWS credentials on this machine (`aws login` or `aws configure sso`); `aws sts get-caller-identity` shows the right account
 - [ ] `cp infra/deploy.config.example.json infra/deploy.config.json` (git-ignored) and fill it in: alert email, `apiDomain` (`api.wafgap.com`), Clerk JWT public key / issuer / authorized parties (`https://app.wafgap.com`), GitHub App client ID, OAuth redirect URL (`https://app.wafgap.com/github/callback`). No secrets go in this file
-- [ ] Bootstrap CDK once: `pnpm --filter infra exec cdk bootstrap`
+- [ ] Bootstrap CDK once: `pnpm --filter infra exec cdk bootstrap aws://<account-id>/us-east-1`
 - [ ] Review, then deploy: `pnpm --filter infra exec cdk diff`, then `pnpm --filter infra exec cdk deploy`. The stack creates the KMS key, the jobs queue + DLQ, the tick (15 min) and prune (daily) schedules, the API Lambda behind an HTTP API, the worker Lambda (SQS, at most 5 at once), one empty secret, 14-day log groups, an SNS alert topic and a $20/month budget. No VPC, nothing billed by the hour (≈ $2/month idle)
 - [ ] **During the first deploy** (with `apiDomain` set) it waits on the ACM certificate: in the ACM console, open the pending certificate and add its CNAME record in Cloudflare as **DNS only (grey cloud)**. The deploy continues once ACM sees it (a few minutes)
 - [ ] After the deploy: add `api.wafgap.com` in Cloudflare as a **proxied** CNAME to the `ApiDomainTarget` output, so the API sits behind Cloudflare (the execute-api URL is disabled, so this is the only way in). SSL/TLS mode **Full (strict)**

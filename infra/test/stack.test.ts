@@ -107,7 +107,9 @@ test('budget and tags', () => {
   for (const q of resources('AWS::SQS::Queue')) assert.ok((q.Properties.Tags as Array<{ Key: string; Value: string }>).some((x) => x.Key === 'project' && x.Value === 'wafgap'));
 });
 
-test('deploy config: strict, https only', () => {
+test('deploy config: strict, https only, region defaults to us-east-1', () => {
+  assert.equal(CONFIG.region, 'us-east-1');
+  assert.throws(() => DeployConfigSchema.parse({ ...CONFIG, region: 'us east 1' }));
   assert.throws(() => DeployConfigSchema.parse({ ...CONFIG, extra: 1 }));
   assert.throws(() => DeployConfigSchema.parse({ ...CONFIG, clerk: { ...CONFIG.clerk, issuer: 'http://x.clerk.accounts.dev' } }));
   assert.throws(() => DeployConfigSchema.parse({ ...CONFIG, github: { ...CONFIG.github, oauthRedirectUrl: 'http://app.example.com/cb' } }));
