@@ -9,6 +9,8 @@ import { z } from 'zod';
 const Origin = z.string().refine((v) => URL.canParse(v) && new URL(v).origin === v && new URL(v).protocol === 'https:', 'must be an https origin');
 
 export const DeployConfigSchema = z.strictObject({
+  /** The org's SCP (AdvancedModeRegionRestriction) only allows regional services in us-east-2. */
+  region: z.string().regex(/^[a-z]{2}-[a-z]+-\d$/).default('us-east-2'),
   /** Budget and DLQ alarm emails. */
   alertEmail: z.email(),
   monthlyBudgetUsd: z.number().positive().default(20),

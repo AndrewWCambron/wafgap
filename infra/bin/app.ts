@@ -9,5 +9,5 @@ const app = new App();
 const config = loadDeployConfig(process.env.WAFGAP_DEPLOY_CONFIG ?? fileURLToPath(new URL('../deploy.config.json', import.meta.url)));
 new WafgapStack(app, 'Wafgap', {
   config,
-  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: process.env.CDK_DEFAULT_REGION ?? 'us-east-1' },
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: config.region },
 });
