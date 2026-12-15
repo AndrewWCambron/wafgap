@@ -1,5 +1,5 @@
 {
-  "region": "us-east-2",
+  "region": "us-east-1",
   "alertEmail": "you@example.com",
   "monthlyBudgetUsd": 20,
   "apiDomain": "api.wafgap.com",
