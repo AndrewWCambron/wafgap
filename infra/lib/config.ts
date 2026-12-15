@@ -1,0 +1,43 @@
+/**
+ * Non-secret deploy settings, from infra/deploy.config.json (git-ignored; copy
+ * deploy.config.example.json). Secret values never go here: they live in the one Secrets Manager
+ * secret the stack creates (DECISIONS #41).
+ */
+import { readFileSync } from 'node:fs';
+import { z } from 'zod';
+
+const Origin = z.string().refine((v) => URL.canParse(v) && new URL(v).origin === v && new URL(v).protocol === 'https:', 'must be an https origin');
+
+export const DeployConfigSchema = z.strictObject({
+  /** Budget and DLQ alarm emails. */
+  alertEmail: z.email(),
+  monthlyBudgetUsd: z.number().positive().default(20),
+  /** Custom API domain (behind Cloudflare). Omit for a first deploy on the execute-api URL. */
+  apiDomain: z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/).optional(),
+  clerk: z.strictObject({
+    /** Public key (Clerk → API keys → JWT public key), PEM. Public, not secret. */
+    jwtKey: z.string().refine((v) => v.includes('-----BEGIN PUBLIC KEY-----'), 'must be a PEM public key'),
+    issuer: Origin,
+    authorizedParties: z.array(Origin).min(1),
+  }),
+  github: z.strictObject({
+    appClientId: z.string().regex(/^(Iv[A-Za-z0-9.]{4,60}|\d{1,12})$/),
+    oauthRedirectUrl: z.url({ protocol: /^https$/ }),
+  }),
+  llmModel: z.string().min(1).optional(),
+  maxAnalysesPerProjectPerDay: z.number().int().nonnegative().default(20),
+  maxAnalysesGlobalPerDay: z.number().int().nonnegative().default(500),
+});
+export type DeployConfig = z.infer<typeof DeployConfigSchema>;
+
+export function loadDeployConfig(path: string): DeployConfig {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    throw new Error(`Could not read ${path}. Copy infra/deploy.config.example.json to infra/deploy.config.json and fill it in.`);
+  }
+  const parsed = DeployConfigSchema.safeParse(raw);
+  if (!parsed.success) throw new Error(`${path}: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
+  return parsed.data;
+}

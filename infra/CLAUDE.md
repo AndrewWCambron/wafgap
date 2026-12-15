@@ -4,14 +4,18 @@ Target: near-zero idle cost (DECISIONS #13). Everything is serverless and billed
 
 Resources:
 - **No VPC.** Lambdas run outside a VPC, so they reach Supabase, Cloudflare, GitHub and the LLM API directly. No NAT Gateway, no subnets.
-- **API Lambda** (`NodejsFunction`, Node.js 22 or newer runtime, **arm64**, 512 MB, 15 s timeout) behind an **API Gateway HTTP API**. Default route throttling: 20 rps burst / 10 rps steady to start. CORS: only the Vercel domain and localhost.
-- **Worker Lambda** (arm64, 1024 MB, 5 min timeout) with an SQS event source: batch size 5, `reportBatchItemFailures: true`. **Reserved concurrency: 5.** This caps parallel jobs, DB connections and LLM spend rate.
+- **API Lambda** (`NodejsFunction`, Node.js 22 or newer runtime, **arm64**, 512 MB, 15 s timeout) behind an **API Gateway HTTP API**. Default route throttling: 20 rps burst / 10 rps steady to start. **No CORS**: the browser never calls the API (DECISIONS #36). With a custom domain (`apiDomain`), the execute-api endpoint is disabled so nobody can bypass Cloudflare's WAF.
+- **Worker Lambda** (arm64, 1024 MB, 5 min timeout) with an SQS event source: batch size 5, `reportBatchItemFailures: true`. **Event source `maxConcurrency: 5`** (not reserved concurrency: new accounts can have a total limit of 10, and AWS refuses reservations that leave fewer than 100 unreserved; nothing else invokes the worker, so the event source cap is equivalent; DECISIONS #42). This caps parallel jobs, DB connections and LLM spend rate.
 - **SQS queue** with visibility timeout **30 min** (AWS recommends at least 6× the worker timeout) + **DLQ** (maxReceiveCount 5) + a CloudWatch alarm on DLQ depth > 0.
 - **EventBridge Scheduler:** every 15 minutes → SQS message `{ "type": "tick" }`; daily → `{ "type": "prune" }`.
 - **KMS key** (symmetric) for Cloudflare token envelope encryption. Only the two Lambda roles may use it.
 - **Secrets Manager:** `DATABASE_URL`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET`, `CLERK_SECRET_KEY`, `LLM_API_KEY`. Values are set by hand, never in CDK code. Lambdas read them once at init and cache them in module scope.
 - **CloudWatch log groups** with 14-day retention (the default is forever, which slowly costs money).
-- **AWS Budgets** alarm at $20/month (email).
+- **AWS Budgets** alarm at $20/month (email at 80% actual, 100% forecast), for the whole account (a tag filter needs the cost allocation tag activated first).
+- **SNS topic** with an email subscription for the DLQ alarm (confirm the email AWS sends).
+
+Layout: `bin/app.ts` (entry; reads `deploy.config.json`, git-ignored, or `WAFGAP_DEPLOY_CONFIG`), `lib/config.ts` (zod schema for the non-secret deploy settings), `lib/stack.ts`, `test/stack.test.ts` (assertions on the template plus a real esbuild bundle). `esbuild` is a root dev dependency: CDK runs `pnpm exec esbuild` from the repo root. `@aws-sdk/*` is left out of the bundles (the Lambda runtime provides it).
+- Synth without real values: `WAFGAP_DEPLOY_CONFIG=deploy.config.example.json pnpm --filter infra exec cdk synth --quiet`. Never name a construct `Default` or `Resource`: CDK drops those ids from logical IDs, so they can collide.
 
 Rules:
 - Least-privilege IAM: grant exact actions on exact resources. No `*` actions.

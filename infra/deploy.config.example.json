@@ -1,0 +1,16 @@
+{
+  "alertEmail": "you@example.com",
+  "monthlyBudgetUsd": 20,
+  "apiDomain": "api.wafgap.com",
+  "clerk": {
+    "jwtKey": "-----BEGIN PUBLIC KEY-----\nMIIB...\n-----END PUBLIC KEY-----",
+    "issuer": "https://your-instance.clerk.accounts.dev",
+    "authorizedParties": ["https://app.wafgap.com"]
+  },
+  "github": {
+    "appClientId": "Iv23li...",
+    "oauthRedirectUrl": "https://app.wafgap.com/github/callback"
+  },
+  "maxAnalysesPerProjectPerDay": 20,
+  "maxAnalysesGlobalPerDay": 500
+}

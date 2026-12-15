@@ -116,12 +116,16 @@ You need traffic to analyze. The demo app lives in a separate private repo, `And
 - [ ] **Only attack your own domain.**
 
 ## 7. AWS **[M5]**
-- [ ] Use region `us-east-1` (or match Supabase)
-- [ ] Bootstrap CDK: `pnpm --filter infra exec cdk bootstrap`
-- [ ] The CDK stack (`infra/`) creates: KMS key, SQS queue + DLQ, EventBridge Scheduler, an API Lambda behind an API Gateway HTTP API (custom domain `api.wafgap.com`), a worker Lambda triggered by SQS (no VPC, so no NAT Gateway), Secrets Manager entries, and a budget alarm
-- [ ] `api.wafgap.com`: an ACM certificate for the custom domain, and a **proxied** Cloudflare record pointing at the API Gateway domain name, so our own API sits behind Cloudflare (and WAFGap can scan itself)
-- [ ] Add `esbuild` as a dev dependency in `infra/`. CDK's `NodejsFunction` bundles each Lambda with esbuild and falls back to Docker when esbuild isn't installed locally
-- [ ] Put secrets in Secrets Manager (not in the CDK code): ONE secret (the stack creates it empty and passes its ARN to both Lambdas as `APP_SECRET_ID`) whose value is a JSON object with exactly these keys (DECISIONS #41): `DATABASE_URL` (Supabase **transaction pooler** URL), `GITHUB_APP_PRIVATE_KEY` (one line with `\n`), `GITHUB_APP_WEBHOOK_SECRET`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_STATE_SECRET`, `LLM_API_KEY`. Any other key makes the Lambdas refuse to start. Set it in the console (Secrets Manager → the secret → Retrieve/Edit secret value → Plaintext), never in a file in the repo
+You run these; Claude never runs `cdk deploy` (infra/CLAUDE.md).
+- [ ] Region `us-east-1`. AWS credentials on this machine (`aws login` or `aws configure sso`); `aws sts get-caller-identity` shows the right account
+- [ ] `cp infra/deploy.config.example.json infra/deploy.config.json` (git-ignored) and fill it in: alert email, `apiDomain` (`api.wafgap.com`), Clerk JWT public key / issuer / authorized parties (`https://app.wafgap.com`), GitHub App client ID, OAuth redirect URL (`https://app.wafgap.com/github/callback`). No secrets go in this file
+- [ ] Bootstrap CDK once: `pnpm --filter infra exec cdk bootstrap`
+- [ ] Review, then deploy: `pnpm --filter infra exec cdk diff`, then `pnpm --filter infra exec cdk deploy`. The stack creates the KMS key, the jobs queue + DLQ, the tick (15 min) and prune (daily) schedules, the API Lambda behind an HTTP API, the worker Lambda (SQS, at most 5 at once), one empty secret, 14-day log groups, an SNS alert topic and a $20/month budget. No VPC, nothing billed by the hour (≈ $2/month idle)
+- [ ] **During the first deploy** (with `apiDomain` set) it waits on the ACM certificate: in the ACM console, open the pending certificate and add its CNAME record in Cloudflare as **DNS only (grey cloud)**. The deploy continues once ACM sees it (a few minutes)
+- [ ] After the deploy: add `api.wafgap.com` in Cloudflare as a **proxied** CNAME to the `ApiDomainTarget` output, so the API sits behind Cloudflare (the execute-api URL is disabled, so this is the only way in). SSL/TLS mode **Full (strict)**
+- [ ] Confirm the SNS subscription email AWS sends (DLQ alarm). The budget emails need no confirmation
+- [ ] Set the secret's value (the `SecretArn` output). ONE secret, a JSON object with exactly these keys (DECISIONS #41): `DATABASE_URL` (Supabase **transaction pooler** URL), `GITHUB_APP_PRIVATE_KEY` (one line with `\n`), `GITHUB_APP_WEBHOOK_SECRET`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_STATE_SECRET`, `LLM_API_KEY`. Any other key makes the Lambdas refuse to start. Set it in the console (Secrets Manager → the secret → Retrieve/Edit secret value → Plaintext), never in a file in the repo. The Lambdas read it at start-up: after changing it, redeploy or wait for new instances
+- [ ] Apply the migrations to the cloud Supabase project yourself (Claude never runs `db push`)
 
 ## 8. Vercel **[M5]**
 - [ ] Import the repo, set the root directory to `apps/web`

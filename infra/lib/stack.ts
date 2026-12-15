@@ -1,0 +1,223 @@
+/**
+ * WAFGap on AWS (infra/CLAUDE.md, DECISIONS #13/#14): near-zero idle cost, no VPC, nothing billed
+ * by the hour. Least-privilege IAM: exact actions on exact resources.
+ */
+import { fileURLToPath } from 'node:url';
+import { CfnOutput, Duration, RemovalPolicy, Stack, Tags, type StackProps } from 'aws-cdk-lib';
+import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
+import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import * as budgets from 'aws-cdk-lib/aws-budgets';
+import * as acm from 'aws-cdk-lib/aws-certificatemanager';
+import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
+import * as cwActions from 'aws-cdk-lib/aws-cloudwatch-actions';
+import * as iam from 'aws-cdk-lib/aws-iam';
+import * as kms from 'aws-cdk-lib/aws-kms';
+import * as lambda from 'aws-cdk-lib/aws-lambda';
+import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
+import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
+import * as logs from 'aws-cdk-lib/aws-logs';
+import * as scheduler from 'aws-cdk-lib/aws-scheduler';
+import * as schedulerTargets from 'aws-cdk-lib/aws-scheduler-targets';
+import * as secrets from 'aws-cdk-lib/aws-secretsmanager';
+import * as sns from 'aws-cdk-lib/aws-sns';
+import * as subs from 'aws-cdk-lib/aws-sns-subscriptions';
+import * as sqs from 'aws-cdk-lib/aws-sqs';
+import type { Construct } from 'constructs';
+import type { DeployConfig } from './config.js';
+
+const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const BACKEND = `${REPO_ROOT}services/backend/src`;
+
+/** The worker's concurrency cap: parallel jobs, DB connections and LLM spend rate (CLAUDE.md). */
+export const WORKER_MAX_CONCURRENCY = 5;
+export const WORKER_TIMEOUT = Duration.minutes(5);
+
+export interface WafgapStackProps extends StackProps {
+  config: DeployConfig;
+  /** Tests: skip esbuild and use inline code. */
+  skipBundling?: boolean;
+}
+
+export class WafgapStack extends Stack {
+  constructor(scope: Construct, id: string, props: WafgapStackProps) {
+    super(scope, id, props);
+    const { config } = props;
+    Tags.of(this).add('project', 'wafgap');
+
+    // --- token encryption + secrets --------------------------------------------------------
+    const key = new kms.Key(this, 'CredentialKey', {
+      description: 'WAFGap: encrypts WAF API credentials (DECISIONS #31)',
+      enableKeyRotation: true,
+      // Deleting the key makes every stored credential unrecoverable.
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    const secret = new secrets.Secret(this, 'AppSecret', {
+      description: 'WAFGap: JSON object with DATABASE_URL, GITHUB_APP_PRIVATE_KEY, GITHUB_APP_WEBHOOK_SECRET, GITHUB_APP_CLIENT_SECRET, GITHUB_STATE_SECRET, LLM_API_KEY (DECISIONS #41). Set by hand.',
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    // --- queue --------------------------------------------------------------------------------
+    const dlq = new sqs.Queue(this, 'JobsDlq', {
+      retentionPeriod: Duration.days(14),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+    });
+    const queue = new sqs.Queue(this, 'Jobs', {
+      // AWS recommends at least 6× the function timeout.
+      visibilityTimeout: Duration.minutes(30),
+      retentionPeriod: Duration.days(4),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+      deadLetterQueue: { queue: dlq, maxReceiveCount: 5 },
+    });
+
+    // --- functions ----------------------------------------------------------------------------
+    const fn = (id: string, entry: string, opts: { memorySize: number; timeout: Duration; environment: Record<string, string> }) => {
+      const logGroup = new logs.LogGroup(this, `${id}Logs`, { retention: logs.RetentionDays.TWO_WEEKS, removalPolicy: RemovalPolicy.DESTROY });
+      const common = {
+        runtime: lambda.Runtime.NODEJS_24_X,
+        architecture: lambda.Architecture.ARM_64,
+        memorySize: opts.memorySize,
+        timeout: opts.timeout,
+        logGroup,
+        environment: { NODE_ENV: 'production', NODE_OPTIONS: '--enable-source-maps', ...opts.environment },
+      };
+      if (props.skipBundling) {
+        return new lambda.Function(this, id, { ...common, handler: 'index.handler', code: lambda.Code.fromInline('export const handler = async () => {}') });
+      }
+      return new nodejs.NodejsFunction(this, id, {
+        ...common,
+        entry,
+        handler: 'handler',
+        projectRoot: REPO_ROOT,
+        depsLockFilePath: `${REPO_ROOT}pnpm-lock.yaml`,
+        bundling: {
+          format: nodejs.OutputFormat.ESM,
+          target: 'node24',
+          mainFields: ['module', 'main'],
+          sourceMap: true,
+          // ESM bundles of CommonJS dependencies still call require().
+          banner: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
+          // pg's optional native binding is never used.
+          externalModules: ['@aws-sdk/*', 'pg-native'],
+        },
+      });
+    };
+
+    const shared = {
+      APP_SECRET_ID: secret.secretArn,
+      QUEUE_URL: queue.queueUrl,
+      KMS_KEY_ARN: key.keyArn,
+      GITHUB_APP_CLIENT_ID: config.github.appClientId,
+    };
+    const api = fn('Api', `${BACKEND}/api/lambda.ts`, {
+      memorySize: 512,
+      timeout: Duration.seconds(15),
+      environment: {
+        ...shared,
+        CLERK_JWT_KEY: config.clerk.jwtKey,
+        CLERK_ISSUER: config.clerk.issuer,
+        CLERK_AUTHORIZED_PARTIES: config.clerk.authorizedParties.join(','),
+        GITHUB_OAUTH_REDIRECT_URL: config.github.oauthRedirectUrl,
+        LOG_LEVEL: 'info',
+      },
+    });
+    const worker = fn('Worker', `${BACKEND}/worker/lambda.ts`, {
+      memorySize: 1024,
+      timeout: WORKER_TIMEOUT,
+      environment: {
+        ...shared,
+        MAX_ANALYSES_PER_PROJECT_PER_DAY: String(config.maxAnalysesPerProjectPerDay),
+        MAX_ANALYSES_GLOBAL_PER_DAY: String(config.maxAnalysesGlobalPerDay),
+        ...(config.llmModel ? { LLM_MODEL: config.llmModel } : {}),
+      },
+    });
+
+    // --- IAM: exact actions on exact resources ------------------------------------------------
+    secret.grantRead(api);
+    secret.grantRead(worker);
+    queue.grantSendMessages(api);
+    queue.grantSendMessages(worker);
+    // Credentials are bound to { purpose: 'waf-credential', projectId } (DECISIONS #31): the API
+    // only encrypts (POST /projects), only the worker decrypts (poll_project).
+    const purpose = { StringEquals: { 'kms:EncryptionContext:purpose': 'waf-credential' } };
+    api.addToRolePolicy(new iam.PolicyStatement({ actions: ['kms:Encrypt'], resources: [key.keyArn], conditions: purpose }));
+    worker.addToRolePolicy(new iam.PolicyStatement({ actions: ['kms:Decrypt'], resources: [key.keyArn], conditions: purpose }));
+
+    worker.addEventSource(
+      new SqsEventSource(queue, { batchSize: 5, reportBatchItemFailures: true, maxConcurrency: WORKER_MAX_CONCURRENCY }),
+    );
+
+    // --- schedules ----------------------------------------------------------------------------
+    new scheduler.Schedule(this, 'Tick', {
+      description: 'WAFGap: queue polls for due projects',
+      schedule: scheduler.ScheduleExpression.rate(Duration.minutes(15)),
+      target: new schedulerTargets.SqsSendMessage(queue, { input: scheduler.ScheduleTargetInput.fromObject({ type: 'tick' }) }),
+    });
+    new scheduler.Schedule(this, 'Prune', {
+      description: 'WAFGap: delete events past retention',
+      schedule: scheduler.ScheduleExpression.cron({ minute: '17', hour: '3' }),
+      target: new schedulerTargets.SqsSendMessage(queue, { input: scheduler.ScheduleTargetInput.fromObject({ type: 'prune' }) }),
+    });
+
+    // --- HTTP API -----------------------------------------------------------------------------
+    const domain = config.apiDomain
+      ? new apigw.DomainName(this, 'ApiDomain', {
+          domainName: config.apiDomain,
+          // DNS validation without Route 53: deploy waits until the CNAME ACM shows is added in Cloudflare.
+          certificate: new acm.Certificate(this, 'ApiCert', { domainName: config.apiDomain, validation: acm.CertificateValidation.fromDns() }),
+        })
+      : undefined;
+    const httpApi = new apigw.HttpApi(this, 'HttpApi', {
+      description: 'WAFGap API',
+      defaultIntegration: new HttpLambdaIntegration('ApiIntegration', api),
+      createDefaultStage: false,
+      // With a custom domain behind Cloudflare, the execute-api URL would bypass Cloudflare's WAF.
+      disableExecuteApiEndpoint: domain !== undefined,
+      // No CORS: the browser never calls the API (DECISIONS #36).
+    });
+    httpApi.addStage('Stage', {
+      stageName: '$default',
+      autoDeploy: true,
+      throttle: { rateLimit: 10, burstLimit: 20 },
+      ...(domain ? { domainMapping: { domainName: domain } } : {}),
+    });
+
+    // --- alarms and budget ----------------------------------------------------------------------
+    const alerts = new sns.Topic(this, 'Alerts', { displayName: 'WAFGap alerts', enforceSSL: true });
+    alerts.addSubscription(new subs.EmailSubscription(config.alertEmail));
+    const dlqAlarm = new cloudwatch.Alarm(this, 'DlqNotEmpty', {
+      alarmDescription: 'WAFGap: jobs failed 5 times and landed in the DLQ',
+      metric: dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: 'Maximum' }),
+      threshold: 0,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    dlqAlarm.addAlarmAction(new cwActions.SnsAction(alerts));
+
+    const notify = (threshold: number, type: 'ACTUAL' | 'FORECASTED') => ({
+      notification: { comparisonOperator: 'GREATER_THAN', notificationType: type, threshold, thresholdType: 'PERCENTAGE' },
+      subscribers: [{ subscriptionType: 'EMAIL', address: config.alertEmail }],
+    });
+    new budgets.CfnBudget(this, 'Budget', {
+      budget: {
+        budgetName: 'wafgap-monthly',
+        budgetType: 'COST',
+        timeUnit: 'MONTHLY',
+        // Whole account: a tag filter needs the cost allocation tag activated first (up to 24 h).
+        budgetLimit: { amount: config.monthlyBudgetUsd, unit: 'USD' },
+      },
+      notificationsWithSubscribers: [notify(80, 'ACTUAL'), notify(100, 'FORECASTED')],
+    });
+
+    // --- outputs --------------------------------------------------------------------------------
+    new CfnOutput(this, 'SecretArn', { value: secret.secretArn, description: 'Set its JSON value in the console (SETUP §7)' });
+    new CfnOutput(this, 'QueueUrl', { value: queue.queueUrl });
+    if (domain) {
+      new CfnOutput(this, 'ApiDomainTarget', { value: domain.regionalDomainName, description: `Cloudflare CNAME target for ${config.apiDomain} (proxied)` });
+    } else {
+      new CfnOutput(this, 'ApiUrl', { value: httpApi.apiEndpoint });
+    }
+  }
+}
