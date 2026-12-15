@@ -1,0 +1,64 @@
+/**
+ * Production wiring, built once per Lambda instance (module scope): config + secrets → clients.
+ * Nothing here runs per request or per job.
+ */
+import { SQSClient } from '@aws-sdk/client-sqs';
+import { createCloudflareClient } from '@wafgap/cloudflare';
+import { createOsvClient } from '@wafgap/osv';
+import type { AppDeps } from './api/app.js';
+import { loggerOptions } from './api/app.js';
+import { createClerkVerifier } from './auth/verify.js';
+import { loadApiConfig, loadWorkerConfig } from './config.js';
+import { createTokenCipher, decryptingTokenSource } from './crypto/index.js';
+import { createDb } from './db/client.js';
+import { createGitHubClient } from './github/client.js';
+import { createGitHubOAuth } from './github/oauth.js';
+import { createRepoReader } from './github/repo.js';
+import { sqsJobQueue } from './jobs/sqsQueue.js';
+import { createLlm } from './llm/anthropic.js';
+import type { WorkerDeps } from './worker/runner.js';
+
+const createCfClient = (token: string) => createCloudflareClient({ token });
+
+/** One JSON line per message; meta must never hold secrets (callers pass ids and counts). */
+export const jsonLog = (msg: string, meta?: Record<string, unknown>) => console.log(JSON.stringify({ msg, ...meta }));
+
+export function buildApiDeps(env: Record<string, string | undefined>): AppDeps {
+  const c = loadApiConfig(env);
+  const { db } = createDb(c.DATABASE_URL);
+  const github =
+    c.GITHUB_APP_CLIENT_ID && c.GITHUB_APP_PRIVATE_KEY && c.GITHUB_APP_CLIENT_SECRET && c.GITHUB_STATE_SECRET && c.GITHUB_OAUTH_REDIRECT_URL
+      ? {
+          client: createGitHubClient({ appId: c.GITHUB_APP_CLIENT_ID, privateKey: c.GITHUB_APP_PRIVATE_KEY }),
+          oauth: createGitHubOAuth({ clientId: c.GITHUB_APP_CLIENT_ID, clientSecret: c.GITHUB_APP_CLIENT_SECRET, redirectUrl: c.GITHUB_OAUTH_REDIRECT_URL, stateSecret: c.GITHUB_STATE_SECRET }),
+        }
+      : undefined;
+  return {
+    db,
+    verifier: createClerkVerifier({ jwtKey: c.CLERK_JWT_KEY, issuer: c.CLERK_ISSUER, authorizedParties: c.CLERK_AUTHORIZED_PARTIES }),
+    logger: loggerOptions(c.LOG_LEVEL),
+    githubWebhookSecret: c.GITHUB_APP_WEBHOOK_SECRET,
+    github,
+    writes: c.QUEUE_URL ? { cipher: createTokenCipher(c), createCfClient, queue: sqsJobQueue(new SQSClient({}), c.QUEUE_URL) } : undefined,
+  };
+}
+
+export function buildWorkerDeps(env: Record<string, string | undefined>): WorkerDeps {
+  const c = loadWorkerConfig(env);
+  const { db } = createDb(c.DATABASE_URL);
+  const cipher = createTokenCipher(c);
+  if (!c.QUEUE_URL) throw new Error('QUEUE_URL is required for the worker');
+  return {
+    db,
+    now: () => new Date(),
+    queue: sqsJobQueue(new SQSClient({}), c.QUEUE_URL),
+    createCfClient,
+    getCfToken: decryptingTokenSource(db, cipher),
+    repo: c.GITHUB_APP_CLIENT_ID && c.GITHUB_APP_PRIVATE_KEY ? createRepoReader(createGitHubClient({ appId: c.GITHUB_APP_CLIENT_ID, privateKey: c.GITHUB_APP_PRIVATE_KEY })) : null,
+    llm: c.LLM_API_KEY ? createLlm({ apiKey: c.LLM_API_KEY, model: c.LLM_MODEL }) : null,
+    osv: createOsvClient(),
+    maxFindings: c.MAX_FINDINGS_PER_PROJECT,
+    limits: { perProjectPerDay: c.MAX_ANALYSES_PER_PROJECT_PER_DAY, globalPerDay: c.MAX_ANALYSES_GLOBAL_PER_DAY },
+    log: jsonLog,
+  };
+}

@@ -121,7 +121,7 @@ You need traffic to analyze. The demo app lives in a separate private repo, `And
 - [ ] The CDK stack (`infra/`) creates: KMS key, SQS queue + DLQ, EventBridge Scheduler, an API Lambda behind an API Gateway HTTP API (custom domain `api.wafgap.com`), a worker Lambda triggered by SQS (no VPC, so no NAT Gateway), Secrets Manager entries, and a budget alarm
 - [ ] `api.wafgap.com`: an ACM certificate for the custom domain, and a **proxied** Cloudflare record pointing at the API Gateway domain name, so our own API sits behind Cloudflare (and WAFGap can scan itself)
 - [ ] Add `esbuild` as a dev dependency in `infra/`. CDK's `NodejsFunction` bundles each Lambda with esbuild and falls back to Docker when esbuild isn't installed locally
-- [ ] Put secrets in Secrets Manager (not in the CDK code)
+- [ ] Put secrets in Secrets Manager (not in the CDK code): ONE secret (the stack creates it empty and passes its ARN to both Lambdas as `APP_SECRET_ID`) whose value is a JSON object with exactly these keys (DECISIONS #41): `DATABASE_URL` (Supabase **transaction pooler** URL), `GITHUB_APP_PRIVATE_KEY` (one line with `\n`), `GITHUB_APP_WEBHOOK_SECRET`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_STATE_SECRET`, `LLM_API_KEY`. Any other key makes the Lambdas refuse to start. Set it in the console (Secrets Manager → the secret → Retrieve/Edit secret value → Plaintext), never in a file in the repo
 
 ## 8. Vercel **[M5]**
 - [ ] Import the repo, set the root directory to `apps/web`
