@@ -41,7 +41,7 @@ export function digestIssueBody(projectId: string, appUrl: string | null): strin
   return [
     digestMarker(projectId),
     'WAFGap posts a summary here every Monday: blocked attacks, new findings, and the endpoints that look exposed and are only protected by the WAF.',
-    `Watch this issue to get it by email. Turn it off with "GitHub issues" in the project settings.${link}`,
+    `To get it by email, click **Subscribe** on this issue (or watch the repository with "All Activity"), and check that GitHub sends you notifications by email. Turn the digest off with "GitHub issues" in the project settings.${link}`,
   ].join('\n\n');
 }
 
