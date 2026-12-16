@@ -29,7 +29,7 @@ v1 is **static analysis only** (the LLM reads code). v2 adds **dynamic replay** 
             └─────────┬────────────┘
                       ▼
             ┌──────────────────────┐
-            │ API Gateway HTTP API │  (custom domain, throttling, CORS)
+            │ API Gateway HTTP API │  (custom domain, throttling; no CORS)
             └─────────┬────────────┘
                       ▼
             ┌──────────────────────┐      ┌───────────────────────────┐
@@ -39,7 +39,7 @@ v1 is **static analysis only** (the LLM reads code). v2 adds **dynamic replay** 
                       │ enqueue scans     └───────────────────────────┘
                       ▼                                ▲
  EventBridge ──tick──▶ SQS queue ──▶ Worker Lambda ────┘
- Scheduler            (+ DLQ)        (reserved concurrency 5)
+ Scheduler            (+ DLQ)        (max 5 concurrent)
  (15 min / daily)                     │  │  │
                                       │  │  └──▶ LLM API (verdicts)
                                       │  └─────▶ GitHub App API (read code, open issues)
