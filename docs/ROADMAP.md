@@ -54,9 +54,9 @@ See ARCHITECTURE → Finding types.
 ## M5 — Deploy
 - [x] CDK stack (see SETUP §7 and `infra/CLAUDE.md`): API Lambda + HTTP API, worker Lambda + SQS + DLQ
 - [x] Worker handler with partial batch failures, EventBridge tick + prune schedules, DLQ alarm
-- [ ] Verify the GitHub webhook HMAC works through API Gateway (raw body / base64 handling)
-- [ ] Vercel deploy
-- [ ] Budget alarm verified
+- [x] Verify the GitHub webhook HMAC works through API Gateway (raw body / base64 handling): `installation.created` from the `wafgap` app returned 204 through Cloudflare → API Gateway (2026-12-16)
+- [x] Vercel deploy (`app.wafgap.com`; first live run 2026-12-16: project → poll → finding → `likely_exposed`)
+- [x] Budget alarm verified (`wafgap-monthly`, $20, 80% actual / 100% forecast; DLQ alarm email subscription confirmed)
 
 ## M6 — Notifications
 - [ ] One GitHub Issue per `likely_exposed` finding, deduped with a hidden marker; update it on re-analysis; close it when the status is `fixed`
