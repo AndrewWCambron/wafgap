@@ -53,7 +53,7 @@ The project domain is `wafgap.com`, with DNS on Cloudflare.
 - [ ] **[M3]** In `.env`: `CLERK_JWT_KEY` = the **PEM public key** (Clerk → API keys → Show JWT public key → PEM; one line with `\n` is fine), `CLERK_ISSUER` = the Frontend API URL (`https://….clerk.accounts.dev`), `CLERK_AUTHORIZED_PARTIES=http://localhost:3000`. Then `pnpm --filter @wafgap/backend dev:api` serves the API on `http://127.0.0.1:4000`
 - [ ] **[M4]** Web app keys: sign the Clerk CLI in (`pnpm dlx clerk@latest auth login`), then from `apps/web` the keys go to `apps/web/.env.local` (`pnpm dlx clerk@latest env pull` restores them). Add `API_URL=http://127.0.0.1:4000` and `GITHUB_APP_SLUG=<your app slug>` to the same file (see `apps/web/.env.example`). Run `pnpm --filter @wafgap/web dev` (port 3000) with `dev:api` running
 - [ ] **[M3]** In `.env`: `DEV_TOKEN_KEY` = the output of `openssl rand -base64 32` (encrypts Cloudflare tokens locally; refused when `NODE_ENV=production`). If your `.env` has an old `KMS_KEY_ID=` line, rename it to `KMS_KEY_ARN=` (leave it empty locally)
-- [ ] Add `https://app.wafgap.com` **[M5]** and `http://localhost:3000` to allowed origins
+- [ ] Nothing to allow per domain in Clerk for the web app: Clerk's `allowed_origins` (Backend API only, no dashboard page) is for browser extensions, Electron and Capacitor. The origin check that matters is ours: the API only accepts sessions whose `azp` is in `CLERK_AUTHORIZED_PARTIES` (`clerk.authorizedParties` in `infra/deploy.config.json` when deployed)
 
 ## 4. GitHub App **[M3]**
 Create it at GitHub → Settings → Developer settings → GitHub Apps → New.
@@ -148,7 +148,7 @@ The deployed stack and the dashboard on `app.wafgap.com` need their own GitHub A
   - `GITHUB_APP_SLUG=wafgap` (the production app's slug)
   - Mark `CLERK_SECRET_KEY` **Sensitive**
 - [ ] Deploy. Then Settings → Domains → add `app.wafgap.com`. In Cloudflare add the record Vercel shows (a `CNAME` to Vercel) as **DNS only (grey cloud)**: a proxied record stops Vercel from verifying the domain and issuing its certificate. If you ever proxy it, follow Vercel's reverse-proxy requirements and never use Cloudflare's **Flexible** SSL mode (redirect loops)
-- [ ] In Clerk, add `https://app.wafgap.com` to the allowed origins (§3). The API only accepts sessions whose `azp` is `https://app.wafgap.com` (`clerk.authorizedParties` in `deploy.config.json`)
+- [ ] Nothing to add in Clerk (see §3). The API only accepts sessions whose `azp` is `https://app.wafgap.com` (`clerk.authorizedParties` in `deploy.config.json`), so signing in on `wafgap.vercel.app` works in the browser but the API rejects it. Optionally redirect `wafgap.vercel.app` to `app.wafgap.com` (Settings → Domains → edit → Redirect to Another Domain)
 
 **8c. Smoke test.**
 - [ ] `curl -i https://api.wafgap.com/health` → `200 {"ok":true}` with a `cf-ray` header (the request went through Cloudflare)
