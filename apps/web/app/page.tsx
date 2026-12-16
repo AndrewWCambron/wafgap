@@ -2,7 +2,7 @@ import { auth } from "@clerk/nextjs/server";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { Access, Faq, Hero, HowItWorks, LandingFooter } from "./landing/sections";
+import { Access, DemoVideo, Faq, Hero, HowItWorks, LandingFooter } from "./landing/sections";
 
 export const metadata: Metadata = {
   title: "WAFGap: find the endpoints only your WAF is protecting",
@@ -29,6 +29,7 @@ async function Landing() {
   return (
     <>
       <Hero />
+      <DemoVideo />
       <HowItWorks />
       <Access />
       <Faq />

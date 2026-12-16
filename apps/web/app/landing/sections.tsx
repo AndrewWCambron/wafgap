@@ -9,8 +9,6 @@ import { verdictBadge } from "@/lib/verdicts";
 
 export const REPO_URL = "https://github.com/AndrewWCambron/wafgap";
 
-/** Flip on when public/demo.mp4 and public/demo-poster.png are added. */
-const HAS_DEMO_VIDEO = false;
 
 const primaryButton = "rounded bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700";
 const plainButton = "rounded px-4 py-2 text-sm font-medium text-zinc-700 ring-1 ring-inset ring-zinc-300 hover:bg-zinc-100";
@@ -37,20 +35,32 @@ export function Hero() {
         </div>
         <p className="text-sm text-zinc-500">For Express (Node.js) apps behind Cloudflare, with the code on GitHub.</p>
       </div>
-      {HAS_DEMO_VIDEO ? (
-        <video
-          className="w-full rounded-lg shadow-sm ring-1 ring-zinc-200"
-          src="/demo.mp4"
-          poster="/demo-poster.png"
-          autoPlay
-          muted
-          loop
-          playsInline
-          aria-label="Demo: a blocked SQL injection becomes a likely exposed finding and a GitHub issue"
-        />
-      ) : (
-        <ExampleFinding />
-      )}
+      <ExampleFinding />
+    </section>
+  );
+}
+
+/** public/demo.mp4: 21 s, 1280×610, no audio (recorded from the live demo project, browser chrome cropped). */
+export function DemoVideo() {
+  return (
+    <section className="space-y-3 py-6" aria-labelledby="demo">
+      <h2 id="demo" className="text-2xl font-semibold tracking-tight">See it work</h2>
+      <p className="text-sm text-zinc-600">
+        A finding, the analysis behind it, the GitHub issue WAFGap opened, and the issue closing when the finding is marked fixed.
+      </p>
+      <video
+        className="w-full rounded-lg bg-white shadow-sm ring-1 ring-zinc-200"
+        src="/demo.mp4"
+        poster="/demo-poster.png"
+        width={1280}
+        height={610}
+        autoPlay
+        muted
+        loop
+        playsInline
+        preload="metadata"
+        aria-label="Demo: a likely exposed SQL injection finding, its analysis, the GitHub issue WAFGap opened, and the issue closing when the finding is marked fixed"
+      />
     </section>
   );
 }

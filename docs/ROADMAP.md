@@ -64,7 +64,7 @@ See ARCHITECTURE → Finding types.
 - [x] Weekly digest: a comment on one "WAFGap weekly digest" issue per private repo, Mondays (DECISIONS #46). Email digest moves to M7
 
 ## M7 — Polish for launch
-- [ ] Landing page with a demo GIF (page done; the demo video is still to record, then set `HAS_DEMO_VIDEO` in `apps/web/app/landing/sections.tsx`)
+- [x] Landing page with a demo GIF (a 21 s looping MP4 instead of a GIF: 0.85 MB)
 - [ ] README with the architecture diagram + threat model summary
 - [ ] `PRIVACY.md` (what we store, what goes to the LLM provider, retention)
 - [ ] Usage caps surfaced in the UI
