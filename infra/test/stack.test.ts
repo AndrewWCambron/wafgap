@@ -49,6 +49,7 @@ test('functions: Node 24 on arm64, sizes and timeouts, production env without se
     }
     assert.ok(env.APP_SECRET_ID && env.QUEUE_URL && env.KMS_KEY_ARN);
   }
+  assert.equal(byTimeout[300]!.Environment.Variables.APP_URL, 'https://app.example.com', 'issue links default to the first authorized party');
 });
 
 test('queue: worker gets batches of 5 with partial failures, at most 5 at once; DLQ after 5 receives', () => {

@@ -135,6 +135,8 @@ async function setup(opts: { limits?: { perProjectPerDay: number; globalPerDay: 
     repo: createRepoReader(fakeGitHub(opts.repo ?? REPO, ghCalls)),
     llm: opts.llm === undefined ? fakeLlm(llmCalls) : opts.llm,
     osv: fakeOsv,
+    github: null,
+    appUrl: null,
     maxFindings: 100,
     limits: opts.limits ?? { perProjectPerDay: 20, globalPerDay: 1_000_000 },
     log: () => {},
@@ -210,6 +212,10 @@ test('poll → routes from GitHub → findings → analyses queued → verdicts 
   const scan = await db.selectFrom('scans').selectAll().where('project_id', '=', s.projectId).executeTakeFirstOrThrow();
   assert.deepEqual([scan.trigger, scan.analyses_run, scan.llm_input_tokens, scan.llm_output_tokens], ['schedule', 2, 210, 40]);
 
+  // M6: each likely_exposed verdict queues one notify_finding (the fake LLM says exposed for both).
+  const notify = s.queue.jobs.filter((j) => j.type === 'notify_finding');
+  assert.deepEqual(notify.map((j) => j.type === 'notify_finding' && j.projectId), [s.projectId, s.projectId]);
+
   // Replaying the same analyze jobs (SQS is at-least-once): same files → nothing runs.
   for (const j of analyze) await s.run(j);
   assert.equal(s.llmCalls.n, 2);
@@ -219,6 +225,31 @@ test('poll → routes from GitHub → findings → analyses queued → verdicts 
   await s.run({ type: 'poll_project', projectId: s.projectId });
   assert.equal(s.ghCalls.length, ghBefore, 'a quiet poll makes no GitHub requests');
   assert.equal(s.queue.jobs.filter((j) => j.type === 'analyze_finding').length, 0);
+});
+
+test('M6: after a poll, the sweep queues notify for exposed findings without an issue, once a day', async () => {
+  const s = await setup();
+  await s.run({ type: 'poll_project', projectId: s.projectId });
+  await drain(s.run, s.queue, 'analyze_finding');
+  s.queue.jobs.length = 0;
+  const run = createJobRunner({ ...s.deps, github: {} as never });
+  await run({ type: 'poll_project', projectId: s.projectId });
+  assert.equal(s.queue.jobs.filter((j) => j.type === 'notify_finding').length, 2, 'never notified yet');
+  s.queue.jobs.length = 0;
+  await db.updateTable('findings').set({ notified_at: NOW }).where('project_id', '=', s.projectId).execute();
+  await run({ type: 'poll_project', projectId: s.projectId });
+  assert.equal(s.queue.jobs.filter((j) => j.type === 'notify_finding').length, 0, 'looked at today: not again');
+});
+
+test('M6: issues off → analysis queues no notify; GitHub not configured → notify_finding is skipped', async () => {
+  const s = await setup();
+  await db.updateTable('projects').set({ github_issues_enabled: false }).where('id', '=', s.projectId).execute();
+  await s.run({ type: 'poll_project', projectId: s.projectId });
+  await drain(s.run, s.queue, 'analyze_finding');
+  assert.equal(s.llmCalls.n, 2);
+  assert.equal(s.queue.jobs.filter((j) => j.type === 'notify_finding').length, 0);
+  const fid = (await db.selectFrom('findings').select('id').where('project_id', '=', s.projectId).executeTakeFirstOrThrow()).id;
+  await s.run({ type: 'notify_finding', projectId: s.projectId, findingId: fid });
 });
 
 test('changed handler code → re-analysis; unchanged → none', async () => {

@@ -26,6 +26,8 @@ export const DeployConfigSchema = z.strictObject({
     appClientId: z.string().regex(/^(Iv[A-Za-z0-9.]{4,60}|\d{1,12})$/),
     oauthRedirectUrl: z.url({ protocol: /^https$/ }),
   }),
+  /** Dashboard origin for links in GitHub Issues. Default: the first Clerk authorized party. */
+  appUrl: Origin.optional(),
   llmModel: z.string().min(1).optional(),
   maxAnalysesPerProjectPerDay: z.number().int().nonnegative().default(20),
   maxAnalysesGlobalPerDay: z.number().int().nonnegative().default(500),

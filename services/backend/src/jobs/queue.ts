@@ -25,6 +25,8 @@ export const JobSchema = z.discriminatedUnion('type', [
     commitSha: z.string().regex(/^[0-9a-f]{40}$/),
     files: z.array(z.string().max(1024).refine(isSafeRepoPath, 'unsafe path')).min(1).max(MAX_FILES),
   }),
+  /** M6: make the finding's GitHub Issue match it (create, update, close, reopen). */
+  z.strictObject({ type: z.literal('notify_finding'), projectId: z.uuid(), findingId: z.uuid() }),
   /** Re-check the project's dependency findings against its lockfiles at HEAD and OSV. */
   z.strictObject({ type: z.literal('check_dependencies'), projectId: z.uuid() }),
 ]);

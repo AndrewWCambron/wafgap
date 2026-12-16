@@ -1,5 +1,5 @@
 /**
- * GitHub App client: app JWT → scoped installation tokens → read-only repo calls.
+ * GitHub App client: app JWT → scoped installation tokens → repo reads and (M6) WAFGap's own issues.
  * No SDK: node:crypto + fetch (DECISIONS #33). Every response is size-capped and zod-validated;
  * retries follow the shared policy. Installation tokens live only in this module's memory:
  * never logged, never in errors, never in job payloads.
@@ -68,6 +68,8 @@ export interface RepoTree {
 }
 
 export const MAX_LISTED_REPOS = 500;
+/** notify's token: issues only, for one repo. */
+const ISSUES_WRITE: TokenPermissions = { issues: 'write', metadata: 'read' };
 
 export interface InstallationRepo {
   fullName: string;
@@ -80,6 +82,34 @@ const RepoListSchema = z.object({
   total_count: z.number().int().nonnegative(),
   repositories: z.array(z.object({ full_name: z.string().max(200), default_branch: z.string().max(255), private: z.boolean() })),
 });
+
+/** An issue as notify sees it. `body` is untrusted text (anyone with access can edit it). */
+export interface GitHubIssue {
+  number: number;
+  state: 'open' | 'closed';
+  title: string;
+  body: string;
+  authorLogin: string;
+  authorIsBot: boolean;
+}
+export const MAX_ISSUE_PAGES = 5;
+const IssueSchema = z.object({
+  number: z.number().int().positive(),
+  state: z.enum(['open', 'closed']),
+  title: z.string().max(1024),
+  body: z.string().max(262_144).nullable().optional(),
+  user: z.object({ login: z.string().max(100), type: z.string().max(50) }).nullable(),
+  pull_request: z.unknown().optional(),
+});
+const toIssue = (i: z.infer<typeof IssueSchema>): GitHubIssue => ({
+  number: i.number,
+  state: i.state,
+  title: i.title,
+  body: i.body ?? '',
+  authorLogin: i.user?.login ?? '',
+  authorIsBot: i.user?.type === 'Bot',
+});
+const AppSchema = z.object({ slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,33}$/) });
 
 const b64url = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
 
@@ -130,6 +160,7 @@ export function createGitHubClient(options: GitHubClientOptions) {
   const base = options.apiBase ?? GITHUB_API;
   const now = options.now ?? Date.now;
   const tokens = new Map<string, { token: string; expiresAt: number }>();
+  let botLogin: string | null = null;
 
   async function request(
     what: string,
@@ -184,6 +215,9 @@ export function createGitHubClient(options: GitHubClientOptions) {
   }
   function checkSha(sha: string) {
     if (!isCommitSha(sha)) throw new GitHubApiError('invalid_input', 'invalid commit sha');
+  }
+  function checkIssue(n: number) {
+    if (!Number.isSafeInteger(n) || n <= 0) throw new GitHubApiError('invalid_input', 'invalid issue number');
   }
   function checkInstallation(id: number) {
     if (!Number.isSafeInteger(id) || id <= 0) throw new GitHubApiError('invalid_input', 'invalid installation id');
@@ -270,6 +304,85 @@ export function createGitHubClient(options: GitHubClientOptions) {
         accountType: i.account.type,
         suspendedAt: i.suspended_at ? new Date(i.suspended_at) : null,
       };
+    },
+
+    /** This app's bot login (`<slug>[bot]`): only issues it opened are WAFGap's. Cached. */
+    async appBotLogin(): Promise<string> {
+      if (!botLogin) {
+        const res = await request('get app', '/app', createAppJwt(options.appId, key, now()));
+        botLogin = `${(await json('get app', res, AppSchema)).slug}[bot]`;
+      }
+      return botLogin;
+    },
+
+    /** Creates the label; one that already exists (422) is fine. */
+    async ensureLabel(installationId: number, repo: string, label: { name: string; color: string; description: string }): Promise<void> {
+      checkRepo(repo);
+      const token = await installationToken(installationId, repo, ISSUES_WRITE);
+      const res = await request('create label', `/repos/${encodeSegments(repo)}/labels`, token, { method: 'POST', body: label });
+      await res.body?.cancel().catch(() => {});
+      if (!res.ok && res.status !== 422) throw new GitHubApiError('http', `create label: HTTP ${res.status}`, res.status);
+    },
+
+    /** Issues (not pull requests) with this label, any state, newest first, up to MAX_ISSUE_PAGES pages. */
+    async listIssuesWithLabel(installationId: number, repo: string, label: string): Promise<GitHubIssue[]> {
+      checkRepo(repo);
+      const token = await installationToken(installationId, repo, ISSUES_WRITE);
+      const out: GitHubIssue[] = [];
+      for (let page = 1; page <= MAX_ISSUE_PAGES; page++) {
+        const res = await request(
+          'list issues',
+          `/repos/${encodeSegments(repo)}/issues?labels=${encodeURIComponent(label)}&state=all&per_page=100&page=${page}`,
+          token,
+        );
+        const items = await json('list issues', res, z.array(IssueSchema).max(100), 8 * MAX_JSON_BYTES);
+        for (const i of items) if (i.pull_request === undefined) out.push(toIssue(i));
+        if (items.length < 100) break;
+      }
+      return out;
+    },
+
+    /** null: gone (404, or 410 when deleted or transferred). */
+    async getIssue(installationId: number, repo: string, issueNumber: number): Promise<GitHubIssue | null> {
+      checkRepo(repo);
+      checkIssue(issueNumber);
+      const token = await installationToken(installationId, repo, ISSUES_WRITE);
+      const res = await request('get issue', `/repos/${encodeSegments(repo)}/issues/${issueNumber}`, token);
+      if (res.status === 404 || res.status === 410) {
+        await res.body?.cancel().catch(() => {});
+        return null;
+      }
+      const i = await json('get issue', res, IssueSchema);
+      return i.pull_request === undefined ? toIssue(i) : null;
+    },
+
+    async createIssue(installationId: number, repo: string, issue: { title: string; body: string; labels: string[] }): Promise<GitHubIssue> {
+      checkRepo(repo);
+      const token = await installationToken(installationId, repo, ISSUES_WRITE);
+      const res = await request('create issue', `/repos/${encodeSegments(repo)}/issues`, token, { method: 'POST', body: issue });
+      return toIssue(await json('create issue', res, IssueSchema));
+    },
+
+    async updateIssue(
+      installationId: number,
+      repo: string,
+      issueNumber: number,
+      patch: { title?: string; body?: string; state?: 'open' | 'closed'; state_reason?: 'completed' | 'not_planned' | 'reopened' },
+    ): Promise<void> {
+      checkRepo(repo);
+      checkIssue(issueNumber);
+      const token = await installationToken(installationId, repo, ISSUES_WRITE);
+      const res = await request('update issue', `/repos/${encodeSegments(repo)}/issues/${issueNumber}`, token, { method: 'PATCH', body: patch });
+      await json('update issue', res, IssueSchema);
+    },
+
+    async commentOnIssue(installationId: number, repo: string, issueNumber: number, body: string): Promise<void> {
+      checkRepo(repo);
+      checkIssue(issueNumber);
+      const token = await installationToken(installationId, repo, ISSUES_WRITE);
+      const res = await request('comment on issue', `/repos/${encodeSegments(repo)}/issues/${issueNumber}/comments`, token, { method: 'POST', body: { body } });
+      await res.body?.cancel().catch(() => {});
+      if (!res.ok) throw new GitHubApiError('http', `comment on issue: HTTP ${res.status}`, res.status);
     },
 
     /** The commit SHA at the tip of `branch`. 404 → null. */

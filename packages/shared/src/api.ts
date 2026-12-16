@@ -59,6 +59,8 @@ export const ProjectSchema = z.object({
   hostnames: z.array(z.string()),
   framework: z.string(),
   pollEnabled: z.boolean(),
+  /** One GitHub Issue per likely_exposed finding (private repos only). */
+  githubIssuesEnabled: z.boolean(),
   slackWebhookConfigured: z.boolean(),
   lastPolledAt: IsoDate.nullable(),
   lastEventAt: IsoDate.nullable(),
@@ -72,6 +74,7 @@ export const UpdateProjectBodySchema = z
   .strictObject({
     name: z.string().trim().min(1).max(100).optional(),
     pollEnabled: z.boolean().optional(),
+    githubIssuesEnabled: z.boolean().optional(),
     /** null removes the webhook. */
     slackWebhookUrl: z.string().regex(SLACK_WEBHOOK_RE, 'must be a https://hooks.slack.com/services/ URL').nullable().optional(),
   })

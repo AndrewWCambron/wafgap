@@ -31,6 +31,16 @@ export function Settings({ project }: { project: ProjectDto }) {
         <input type="checkbox" name="pollEnabled" defaultChecked={project.pollEnabled} />
         Poll Cloudflare for new events
       </label>
+      <input type="hidden" name="githubIssuesEnabledShown" value="1" />
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" name="githubIssuesEnabled" defaultChecked={project.githubIssuesEnabled} className="mt-1" />
+        <span>
+          Open a GitHub Issue for each likely exposed finding
+          <span className="block text-xs text-zinc-500">
+            Private repositories only: on a public repository the issue would publish the weakness. Issues close when you triage the finding.
+          </span>
+        </span>
+      </label>
       <label className={labelClass}>
         <span className="font-medium">Slack webhook</span>
         <input name="slackWebhookUrl" type="url" autoComplete="off" className={inputClass} placeholder={project.slackWebhookConfigured ? "Configured (enter a new URL to replace it)" : "https://hooks.slack.com/services/…"} />

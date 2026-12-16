@@ -33,6 +33,7 @@ import { NotFoundError } from '../../errors.js';
 import { dependencyFindingDto, eventDto, findingDto, projectDto, scanDto } from '../dto.js';
 import { decodeCursor } from '../pagination.js';
 import { parse } from '../validate.js';
+import type { JobQueue } from '../../jobs/queue.js';
 
 const ProjectParams = z.object({ id: z.string().max(100) });
 const ChildParams = z.object({ id: z.string().max(100), fid: z.string().max(100) });
@@ -44,7 +45,7 @@ function childId(fid: string): string {
   return fid;
 }
 
-export function projectRoutes(app: FastifyInstance, deps: { db: Database }): void {
+export function projectRoutes(app: FastifyInstance, deps: { db: Database; writes?: { queue: JobQueue } | undefined }): void {
   const { db } = deps;
   const userId = (req: { auth: { userId: string } | null }) => req.auth!.userId;
   const load = (req: { auth: { userId: string } | null; params: unknown }) =>
@@ -106,6 +107,10 @@ export function projectRoutes(app: FastifyInstance, deps: { db: Database }): voi
     const { status } = parse(UpdateFindingBodySchema, req.body);
     const row = await setFindingStatus(db, project.id, childId(fid), status);
     if (!row) throw new NotFoundError('finding not found');
+    // The issue follows the triage (close, or reopen). Only the worker talks to GitHub.
+    if (deps.writes && project.githubIssuesEnabled && (row.github_issue_number !== null || (status === 'open' && row.verdict === 'likely_exposed'))) {
+      await deps.writes.queue.enqueue({ type: 'notify_finding', projectId: project.id, findingId: row.id });
+    }
     return findingDto(row);
   });
 

@@ -115,6 +115,7 @@ export interface Projects {
   framework: Generated<string>;
   github_default_branch: Generated<string>;
   github_installation_id: number;
+  github_issues_enabled: Generated<boolean>;
   github_repo: string;
   hostnames: string[];
   id: Generated<string>;

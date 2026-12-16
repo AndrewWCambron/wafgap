@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { installUrl, isGitHubAuthorizeUrl, parseCallbackParams } from "../lib/github";
+import { installUrl, isGitHubAuthorizeUrl, parseCallbackParams, issueUrl } from "../lib/github";
 
 test("install URL only from a valid slug", () => {
   assert.equal(installUrl("wafgap-dev"), "https://github.com/apps/wafgap-dev/installations/new");
@@ -32,4 +32,12 @@ test("callback parameters: GitHub's shape only", () => {
   for (const bad of [{}, { code: "abc" }, { state: "s" }, { code: ["a", "b"], state: "s" }, { code: "a b", state: "s" }, { code: "a", state: "x".repeat(601) }]) {
     assert.equal(parseCallbackParams(bad), null, JSON.stringify(bad));
   }
+});
+
+test("issueUrl: only a valid repo and a positive issue number", () => {
+  assert.equal(issueUrl("me/app", 7), "https://github.com/me/app/issues/7");
+  assert.equal(issueUrl("me/app", null), null);
+  assert.equal(issueUrl("me/app", 0), null);
+  assert.equal(issueUrl("../evil", 7), null);
+  assert.equal(issueUrl("me/app?x=1", 7), null);
 });

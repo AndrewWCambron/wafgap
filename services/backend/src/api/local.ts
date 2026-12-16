@@ -70,6 +70,8 @@ if (cipher) {
     repo: github ? createRepoReader(github.client) : null,
     llm: runAnalysis ? createLlm({ apiKey: process.env.LLM_API_KEY || undefined, model: config.LLM_MODEL }) : null,
     osv: createOsvClient(),
+    github: github?.client ?? null,
+    appUrl: config.APP_URL ?? 'http://localhost:3000',
     maxFindings: config.MAX_FINDINGS_PER_PROJECT,
     limits: { perProjectPerDay: config.MAX_ANALYSES_PER_PROJECT_PER_DAY, globalPerDay: config.MAX_ANALYSES_GLOBAL_PER_DAY },
     log,

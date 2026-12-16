@@ -26,6 +26,11 @@ const ConfigSchema = z.object({
   DEV_TOKEN_KEY: z.string().optional(),
   /** M5: the CDK-created KMS key that encrypts WAF credentials. Required in production. */
   KMS_KEY_ARN: z.string().optional(),
+  /** M6: the dashboard origin, for links back from GitHub Issues (https://app.wafgap.com). */
+  APP_URL: z
+    .string()
+    .refine((v) => URL.canParse(v) && new URL(v).origin === v && /^https?:$/.test(new URL(v).protocol), 'must be an origin such as https://app.wafgap.com')
+    .optional(),
   /** M5: the jobs queue. Required in production (API: manual scans; worker: follow-up jobs). */
   QUEUE_URL: z.string().refine((v) => URL.canParse(v) && new URL(v).protocol === 'https:', 'must be an https URL').optional(),
 });

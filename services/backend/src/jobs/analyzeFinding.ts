@@ -25,7 +25,7 @@ import { CAP_REACHED } from '../db/findings.js';
 import { getProjectForJob } from '../db/projects.js';
 import { filesFingerprint, type RepoReader } from '../github/repo.js';
 import type { AnalysisLimits } from './planAnalyses.js';
-import type { Job } from './queue.js';
+import type { Job, JobQueue } from './queue.js';
 
 export type AnalyzeJob = Extract<Job, { type: 'analyze_finding' }>;
 export type AnalyzeOutcome = 'analyzed' | 'gone' | 'capped' | 'unchanged' | 'handler_not_found' | 'daily_cap';
@@ -34,7 +34,16 @@ export const HANDLER_NOT_FOUND = 'handler_not_found';
 
 export async function analyzeFinding(
   job: AnalyzeJob,
-  deps: { db: Database; repo: RepoReader; llm: LlmClient; now: () => Date; limits: AnalysisLimits; log?: (m: string, meta?: Record<string, unknown>) => void },
+  deps: {
+    db: Database;
+    repo: RepoReader;
+    llm: LlmClient;
+    now: () => Date;
+    limits: AnalysisLimits;
+    /** M6: notify_finding after a verdict that needs an issue, or changes one. */
+    queue?: JobQueue;
+    log?: (m: string, meta?: Record<string, unknown>) => void;
+  },
 ): Promise<AnalyzeOutcome> {
   const { db } = deps;
   const log = deps.log ?? (() => {});
@@ -87,7 +96,10 @@ export async function analyzeFinding(
     fingerprint,
     at: deps.now(),
   });
-  // M6: enqueue notify when the verdict is likely_exposed and changed.
+  // The issue follows the verdict: open one for likely_exposed, update or close an existing one.
+  if (deps.queue && project.githubIssuesEnabled && (result.verdict.verdict === 'likely_exposed' || finding.githubIssueNumber !== null)) {
+    await deps.queue.enqueue({ type: 'notify_finding', projectId: project.id, findingId: finding.id });
+  }
   log('analyze_finding finished', { projectId: project.id, findingId: finding.id, verdict: result.verdict.verdict, note: result.note });
   return 'analyzed';
 }
