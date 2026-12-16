@@ -160,6 +160,11 @@ export class WafgapStack extends Stack {
       schedule: scheduler.ScheduleExpression.cron({ minute: '17', hour: '3' }),
       target: new schedulerTargets.SqsSendMessage(queue, { input: scheduler.ScheduleTargetInput.fromObject({ type: 'prune' }) }),
     });
+    new scheduler.Schedule(this, 'Digest', {
+      description: 'WAFGap: weekly digest comments (M6), Mondays 14:00 UTC',
+      schedule: scheduler.ScheduleExpression.cron({ minute: '0', hour: '14', weekDay: 'MON' }),
+      target: new schedulerTargets.SqsSendMessage(queue, { input: scheduler.ScheduleTargetInput.fromObject({ type: 'digest' }) }),
+    });
 
     // --- HTTP API -----------------------------------------------------------------------------
     const domain = config.apiDomain
