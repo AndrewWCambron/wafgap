@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { requireUser } from "@/lib/auth";
 import { Loading } from "../components";
@@ -19,7 +20,11 @@ async function Account() {
   return (
     <div className="max-w-2xl space-y-6">
       <p className="text-sm text-zinc-600">
-        To change your name, email or sign-in methods, use the account menu in the top right.
+        To change your name, email or sign-in methods, use the account menu in the top right. What we store and for how long:{" "}
+        <Link href="/privacy" className="underline">
+          privacy policy
+        </Link>
+        .
       </p>
       <div className="space-y-4 rounded-lg border border-red-200 bg-white p-5">
         <h2 className="text-lg font-semibold">Delete your account</h2>

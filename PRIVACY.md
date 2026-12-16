@@ -1,0 +1,74 @@
+# Privacy policy
+
+Last updated: 2026-12-16
+
+WAFGap ("we") is a service that reads the attacks Cloudflare's WAF blocked on your site, matches them to the routes in your GitHub repository, and checks whether your code would have handled them without the WAF. This page explains what data we collect to do that, where it goes, how long we keep it, and how to delete it. It describes what the code in this repository does; if the two ever disagree, the code is a bug to fix and we'll correct it.
+
+Questions or requests: [privacy@wafgap.com](mailto:privacy@wafgap.com). Security issues: see [SECURITY.md](https://github.com/AndrewWCambron/wafgap/blob/main/SECURITY.md).
+
+## What we store
+
+**Your account.** Sign-in is handled by Clerk, which stores your email address, name and sign-in methods. Our database stores only Clerk's ID for you and, after you link GitHub, your GitHub username and the IDs of the GitHub App installations you link.
+
+**Your projects.** For each project: its name, your Cloudflare zone ID and hostnames, the GitHub repository and installation it uses, your settings (polling, GitHub issues), and the Slack webhook URL if you add one. Your **Cloudflare API token** is encrypted with AWS KMS as soon as it arrives, bound to that project, and never shown again. The Slack webhook URL is never shown again either, but it is stored unencrypted.
+
+**Blocked requests from Cloudflare.** For each request your WAF blocked, we store: the time, Cloudflare's request ID, the action and rule (ID and description), the attack type, the HTTP method, host, path, query string (cut to 2 KB), user agent, country, and the route it matched, plus Cloudflare's record of those same fields. **We never request client IP addresses**, and request bodies aren't available from Cloudflare. These requests usually come from attackers and scanners, but they can include data about your site's visitors (for example in a query string), so treat them as personal data you share with us.
+
+**Findings.** For each group of blocked requests (route × method × attack type): counts and first/last seen times, the verdict, confidence, the analysis's reasoning and suggested fix, code references (file paths, line numbers and a short note), the commit analyzed, the model and prompt version, your triage status, and the GitHub issue number. Dependency findings add the vulnerability IDs and the package names and versions from your lockfiles.
+
+**Scans.** When each poll ran, how many events and analyses it involved, and LLM token counts.
+
+**Your source code is not stored.** For each analysis we read the route's handler file and up to three local files it imports from GitHub, at a specific commit, and keep them only in memory while the job runs. What we keep is the file paths, line numbers, a short note per reference, and a fingerprint (hash) to know when the code changed.
+
+## Where your data goes
+
+| Service | What it receives | Why |
+|---|---|---|
+| **Anthropic** (Claude API) | For each finding: the handler file and up to three files it imports, the route, method and attack type, the number of blocked requests, and a few sample requests (method, path, query string, user agent, rule description). Never your Cloudflare token. | To judge whether the code handles the attack. Anthropic doesn't use API inputs or outputs to train its models and deletes them within 30 days, except content its safety systems flag ([Anthropic's policy](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)). |
+| **GitHub** | Read-only requests for your code, and issues and comments in your **private** repositories, if GitHub issues are on. | To find routes, read handlers, and notify you. Issues are never opened in public repositories. |
+| **Slack** | A short message per newly exposed finding: method, route, attack type, confidence, count and links. No code or analysis text. | Only if you add a webhook. |
+| **Cloudflare** | Read-only queries made with your token. | To fetch blocked requests. |
+| **OSV.dev** | Public vulnerability IDs and package names. Never your code. | To check dependency versions. |
+
+We use these providers to run the service:
+
+| Provider | Role | Location |
+|---|---|---|
+| Clerk | Sign-in and accounts | United States |
+| Vercel | Hosts the dashboard (app.wafgap.com) | United States |
+| Amazon Web Services | Runs the API and background jobs, encryption keys (KMS), secrets, logs | United States (us-east-1) |
+| Supabase | Database | United States (East) |
+| Cloudflare | Protects our own API (api.wafgap.com) and handles @wafgap.com email | Global network |
+| Anthropic | Code analysis (above) | United States |
+| GitHub | Code access and issues (above) | United States |
+
+We don't sell your data, share it for advertising, or use it to train models.
+
+## How long we keep it
+
+| Data | Kept |
+|---|---|
+| Blocked requests | 30 days, then deleted automatically |
+| Server logs (AWS) | 14 days. They record API request methods and URLs, job outcomes and counts, and sometimes repository file paths; never tokens, webhook URLs or source code |
+| Projects, findings, scans | Until you delete the project or your account |
+| Your account | Until you delete it |
+| Code sent to Anthropic | Deleted by Anthropic within 30 days (see above) |
+
+## Cookies
+
+Only the cookies Clerk needs to keep you signed in. No analytics, no advertising and no tracking cookies.
+
+## Your choices
+
+- **Delete a project:** project page → Delete project. This removes its token, blocked requests, findings and scans at once.
+- **Turn off notifications:** project settings → GitHub issues and Slack webhook.
+- **Delete your account:** **Account** → Delete my account. This removes every project and everything under it, your GitHub links, and your sign-in, right away. The WAFGap GitHub App stays installed until you remove it in [GitHub's settings](https://github.com/settings/installations), and issues already opened stay in your repositories.
+- **See or correct your data:** most of it is visible in the dashboard. For anything else, or to ask what we hold about you, email privacy@wafgap.com.
+
+## Security
+
+Tokens are encrypted with AWS KMS and decrypted only inside the job that needs them. Every project is scoped to its owner. Attack data and code are treated as untrusted input to the LLM, which has no tools. Details: [threat model](https://github.com/AndrewWCambron/wafgap/blob/main/docs/THREAT_MODEL.md).
+
+## Changes
+
+We'll update this page when what we collect or where it goes changes, and note the date at the top. The history of every change is public in this repository.

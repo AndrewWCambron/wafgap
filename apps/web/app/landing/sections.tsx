@@ -158,10 +158,13 @@ export function Access() {
         </ul>
         <p className="text-sm text-zinc-600">
           Details:{" "}
+          <Link href="/privacy" className="underline">
+            privacy policy
+          </Link>{" "}
+          ·{" "}
           <a href={`${REPO_URL}/blob/main/docs/THREAT_MODEL.md`} className="underline">
             threat model
           </a>
-          .
         </p>
       </div>
     </section>
@@ -213,6 +216,9 @@ export function LandingFooter() {
       <a href={`${REPO_URL}/blob/main/docs/THREAT_MODEL.md`} className="hover:text-zinc-900">
         Threat model
       </a>
+      <Link href="/privacy" className="hover:text-zinc-900">
+        Privacy
+      </Link>
     </footer>
   );
 }

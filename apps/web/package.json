@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit -p tsconfig.json",
-    "test": "node --import tsx --test test/*.test.ts"
+    "test": "node --import tsx --test test/*.test.ts",
+    "gen:privacy": "node scripts/gen-privacy.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.15.0",

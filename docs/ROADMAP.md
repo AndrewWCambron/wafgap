@@ -67,7 +67,7 @@ See ARCHITECTURE → Finding types.
 - [x] Landing page with a demo GIF (a 21 s looping MP4 instead of a GIF: 0.85 MB)
 - [x] README with the architecture diagram + threat model summary (Mermaid; also LICENSE: AGPL-3.0-only, SECURITY.md: GitHub private vulnerability reporting)
 - [x] Self-serve account deletion (`/account`, `DELETE /me`), needed before PRIVACY.md
-- [ ] `PRIVACY.md` (what we store, what goes to the LLM provider, retention)
+- [x] `PRIVACY.md` (what we store, what goes to the LLM provider, retention), also served at `/privacy`
 - [ ] Usage caps surfaced in the UI
 - [ ] Weekly digest by email (Amazon SES: verified domain, leave the sandbox; addresses from Clerk; unsubscribe link). Reaches public-repo users and covers all of a user's projects
 
