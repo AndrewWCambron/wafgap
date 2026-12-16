@@ -46,7 +46,7 @@ export const ATTACK_CLASS_LABELS: Record<string, string> = {
   scanner_probe: 'scanner probes',
   other: 'other attacks',
 };
-const VERDICT_LABELS: Record<string, string> = {
+export const VERDICT_LABELS: Record<string, string> = {
   likely_exposed: 'likely exposed',
   likely_handled: 'likely handled',
   unclear: 'unclear',

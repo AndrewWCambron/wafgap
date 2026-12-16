@@ -56,7 +56,7 @@ v1 is **static analysis only** (the LLM reads code). v2 adds **dynamic replay** 
 |---|---|---|
 | `apps/web` | Vercel | Dashboard, onboarding (connect Cloudflare + install GitHub App), findings list. **Never touches the database or secrets directly.** Calls the API **only from the Next.js server** (server components, route handlers, server actions) with the Clerk session token; the browser never calls the API, so the API needs no CORS (DECISIONS #36). Strict CSP with a per-request nonce (Clerk's middleware). |
 | `services/backend` (api) | AWS Lambda + API Gateway HTTP API at `api.wafgap.com` | REST API (Fastify via `@fastify/aws-lambda`). Verifies Clerk JWTs, enforces project ownership, encrypts tokens via KMS, enqueues scans. |
-| `services/backend` (worker) | AWS Lambda, SQS-triggered | Processes SQS jobs: `tick`, `poll_project`, `analyze_finding`, `notify_finding`, `check_dependencies`, `prune`. The SQS event source's max concurrency (5) bounds DB connections and LLM spend rate. |
+| `services/backend` (worker) | AWS Lambda, SQS-triggered | Processes SQS jobs: `tick`, `poll_project`, `analyze_finding`, `notify_finding`, `check_dependencies`, `prune`, `digest`, `digest_project`. The SQS event source's max concurrency (5) bounds DB connections and LLM spend rate. |
 | `packages/cloudflare` | library | GraphQL queries, pagination, response schemas. |
 | `packages/analyzer` | library | Attack classification, route matching, sanitization, LLM prompt building, verdict validation. Pure functions where possible. |
 | `packages/shared` | library | Zod schemas and types shared by web and backend (API contracts, verdict schema). |
@@ -168,6 +168,20 @@ notify_finding(project_id, finding_id)          (M6; also queued by PATCH .../fi
 
 prune (daily)
   Delete attack_events older than 30 days. Findings are kept.
+
+digest (Mondays 14:00 UTC, from EventBridge)                     (M6, DECISIONS #46)
+  Enqueue digest_project(project, weekStart) for each project with GitHub issues on and an
+  installation that isn't suspended. weekStart = the Monday of the week that just ended.
+
+digest_project(project_id, week_start)
+  Under a per-project advisory lock. Dropped if delivered after the next Monday; nothing if the
+  week was already posted (projects.digest_last_week). Quiet week (no blocked requests, no new
+  findings, nothing open and exposed) → nothing posted. Private repos only.
+  Find the digest issue (projects.digest_issue_number, else a `wafgap`-labeled issue opened by
+  our bot whose body STARTS with <!-- wafgap:digest:<project id> -->; reopen it if closed), or
+  create "WAFGap weekly digest". Then comment the week's numbers: blocked requests, new
+  findings by verdict, open + likely_exposed (top 10 by blocked count, routes in a code
+  block), totals by status, analyses run, failed polls. GitHub emails the comment to watchers.
 ```
 
 ## Key design rules

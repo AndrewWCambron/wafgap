@@ -61,13 +61,14 @@ See ARCHITECTURE → Finding types.
 ## M6 — Notifications
 - [x] One GitHub Issue per `likely_exposed` finding, deduped with a hidden marker; update it on re-analysis; close it when the status is `fixed` (also false positive / ignored, and when re-analysis says not exposed; private repos only, DECISIONS #44)
 - [x] Optional Slack webhook: one message per exposure, re-armed when triaged or handled (DECISIONS #45)
-- [ ] Weekly digest
+- [x] Weekly digest: a comment on one "WAFGap weekly digest" issue per private repo, Mondays (DECISIONS #46). Email digest moves to M7
 
 ## M7 — Polish for launch
 - [ ] Landing page with a demo GIF
 - [ ] README with the architecture diagram + threat model summary
 - [ ] `PRIVACY.md` (what we store, what goes to the LLM provider, retention)
 - [ ] Usage caps surfaced in the UI
+- [ ] Weekly digest by email (Amazon SES: verified domain, leave the sandbox; addresses from Clerk; unsubscribe link). Reaches public-repo users and covers all of a user's projects
 
 ## Later (v2+)
 - Dynamic replay against a user-provided staging URL (needs SSRF protections first, see THREAT_MODEL T7)

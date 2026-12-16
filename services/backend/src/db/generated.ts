@@ -113,6 +113,8 @@ export interface Projects {
   created_at: Generated<Timestamp>;
   credential_ciphertext: Buffer;
   credential_key_id: string;
+  digest_issue_number: number | null;
+  digest_last_week: Timestamp | null;
   framework: Generated<string>;
   github_default_branch: Generated<string>;
   github_installation_id: number;

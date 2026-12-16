@@ -63,9 +63,9 @@ test('queue: worker gets batches of 5 with partial failures, at most 5 at once; 
   t.hasResourceProperties('AWS::SNS::Subscription', { Protocol: 'email', Endpoint: 'alerts@example.com' });
 });
 
-test('schedules: tick every 15 minutes and a daily prune, as SQS messages', () => {
+test('schedules: tick every 15 minutes, a daily prune and a weekly digest, as SQS messages', () => {
   const s = resources('AWS::Scheduler::Schedule').map((r) => [r.Properties.ScheduleExpression, r.Properties.Target.Input]);
-  assert.deepEqual(s.sort(), [['cron(17 3 * * ? *)', '{"type":"prune"}'], ['rate(15 minutes)', '{"type":"tick"}']]);
+  assert.deepEqual(s.sort(), [['cron(0 14 ? * MON *)', '{"type":"digest"}'], ['cron(17 3 * * ? *)', '{"type":"prune"}'], ['rate(15 minutes)', '{"type":"tick"}']]);
 });
 
 test('logs: 14-day retention for both functions', () => {

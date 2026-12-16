@@ -27,6 +27,10 @@ export const JobSchema = z.discriminatedUnion('type', [
   }),
   /** M6: make the finding's GitHub Issue match it (create, update, close, reopen). */
   z.strictObject({ type: z.literal('notify_finding'), projectId: z.uuid(), findingId: z.uuid() }),
+  /** M6, scheduler (Mondays): queue digest_project for every project with issues on. */
+  z.strictObject({ type: z.literal('digest') }),
+  /** M6: comment last week's summary (weekStart: its Monday, YYYY-MM-DD) on the digest issue. */
+  z.strictObject({ type: z.literal('digest_project'), projectId: z.uuid(), weekStart: z.iso.date() }),
   /** Re-check the project's dependency findings against its lockfiles at HEAD and OSV. */
   z.strictObject({ type: z.literal('check_dependencies'), projectId: z.uuid() }),
 ]);

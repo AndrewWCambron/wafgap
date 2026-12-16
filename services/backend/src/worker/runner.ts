@@ -18,6 +18,7 @@ import { pollProject } from '../jobs/pollProject.js';
 import type { Job, JobQueue } from '../jobs/queue.js';
 import { findingsToNotify } from '../db/notify.js';
 import { notifyFinding, type IssueGitHub } from '../jobs/notifyFinding.js';
+import { digestProject, queueDigests } from '../jobs/digest.js';
 import { createSlackPoster, type SlackPoster } from '../notify/slack.js';
 
 export type Log = (message: string, meta?: Record<string, unknown>) => void;
@@ -142,6 +143,17 @@ export function createJobRunner(deps: WorkerDeps): (job: Job) => Promise<void> {
         const r = await notifyFinding(job, { db, github: deps.github, postSlack, now, appUrl: deps.appUrl });
         // Never the webhook URL: outcomes and Slack's status code only.
         log('notify_finding', { projectId: job.projectId, findingId: job.findingId, ...r });
+        return;
+      }
+      case 'digest': {
+        const n = deps.github ? await queueDigests({ db, queue, now }) : 0;
+        log('digest', { queued: n });
+        return;
+      }
+      case 'digest_project': {
+        if (!deps.github) return;
+        const outcome = await digestProject(job, { db, github: deps.github, now, appUrl: deps.appUrl });
+        log('digest_project', { projectId: job.projectId, weekStart: job.weekStart, outcome });
         return;
       }
       case 'check_dependencies': {

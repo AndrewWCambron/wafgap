@@ -37,7 +37,7 @@ export function Settings({ project }: { project: ProjectDto }) {
         <span>
           Open a GitHub Issue for each likely exposed finding
           <span className="block text-xs text-zinc-500">
-            Private repositories only: on a public repository the issue would publish the weakness. Issues close when you triage the finding.
+            Private repositories only: on a public repository the issue would publish the weakness. Issues close when you triage the finding. Also posts a weekly digest to one issue, every Monday.
           </span>
         </span>
       </label>
