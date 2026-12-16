@@ -52,8 +52,8 @@ See ARCHITECTURE → Finding types.
 - [x] Events explorer with cursor pagination and filters
 
 ## M5 — Deploy
-- [ ] CDK stack (see SETUP §7 and `infra/CLAUDE.md`): API Lambda + HTTP API, worker Lambda + SQS + DLQ
-- [ ] Worker handler with partial batch failures, EventBridge tick + prune schedules, DLQ alarm
+- [x] CDK stack (see SETUP §7 and `infra/CLAUDE.md`): API Lambda + HTTP API, worker Lambda + SQS + DLQ
+- [x] Worker handler with partial batch failures, EventBridge tick + prune schedules, DLQ alarm
 - [ ] Verify the GitHub webhook HMAC works through API Gateway (raw body / base64 handling)
 - [ ] Vercel deploy
 - [ ] Budget alarm verified
