@@ -16,6 +16,8 @@ import { prune, tick } from '../jobs/maintenance.js';
 import { analysisRoom, planAnalyses, type AnalysisLimits } from '../jobs/planAnalyses.js';
 import { pollProject } from '../jobs/pollProject.js';
 import type { Job, JobQueue } from '../jobs/queue.js';
+import { findingsNeedingIssue } from '../db/notify.js';
+import { notifyFinding, type IssueGitHub } from '../jobs/notifyFinding.js';
 
 export type Log = (message: string, meta?: Record<string, unknown>) => void;
 
@@ -30,6 +32,10 @@ export interface WorkerDeps {
   /** null: analysis is off (local default). analyze_finding jobs are logged and skipped. */
   llm: LlmClient | null;
   osv: OsvClient;
+  /** M6: GitHub Issues. null: GitHub isn't configured; notify_finding jobs are skipped. */
+  github: IssueGitHub | null;
+  /** Dashboard origin for links in issues. */
+  appUrl: string | null;
   maxFindings: number;
   limits: AnalysisLimits;
   log: Log;
@@ -93,6 +99,16 @@ export function createJobRunner(deps: WorkerDeps): (job: Job) => Promise<void> {
       );
       if (queued) log('analyses queued', { projectId: job.projectId, queued, leftovers: leftovers.length });
     }
+    // Sweep: likely_exposed findings still without an issue (lost enqueue, issues just turned on,
+    // analyzed before M6). At most once a day per finding (db/notify.ts).
+    if (deps.github) {
+      const project = await getProjectForJob(db, job.projectId);
+      if (project?.githubIssuesEnabled) {
+        for (const findingId of await findingsNeedingIssue(db, job.projectId, now())) {
+          await queue.enqueue({ type: 'notify_finding', projectId: job.projectId, findingId });
+        }
+      }
+    }
     if (result.dependencyFindingsTouched > 0 && deps.repo) await queue.enqueue({ type: 'check_dependencies', projectId: job.projectId });
   }
 
@@ -115,8 +131,17 @@ export function createJobRunner(deps: WorkerDeps): (job: Job) => Promise<void> {
           log('analyze_finding skipped: analysis is off', { findingId: job.findingId });
           return;
         }
-        const outcome = await analyzeFinding(job, { db, repo: deps.repo, llm: deps.llm, now, limits: deps.limits, log });
+        const outcome = await analyzeFinding(job, { db, repo: deps.repo, llm: deps.llm, now, limits: deps.limits, queue, log });
         log('analyze_finding', { findingId: job.findingId, outcome });
+        return;
+      }
+      case 'notify_finding': {
+        if (!deps.github) {
+          log('notify_finding skipped: GitHub is not configured', { findingId: job.findingId });
+          return;
+        }
+        const outcome = await notifyFinding(job, { db, github: deps.github, now, appUrl: deps.appUrl });
+        log('notify_finding', { projectId: job.projectId, findingId: job.findingId, outcome });
         return;
       }
       case 'check_dependencies': {

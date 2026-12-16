@@ -25,6 +25,7 @@ export function projectDto(p: Project): ProjectDto {
     hostnames: p.hostnames,
     framework: p.framework,
     pollEnabled: p.pollEnabled,
+    githubIssuesEnabled: p.githubIssuesEnabled,
     slackWebhookConfigured: p.slackWebhookUrl !== null,
     lastPolledAt: iso(p.lastPolledAt),
     lastEventAt: iso(p.lastEventAt),

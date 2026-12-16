@@ -59,7 +59,7 @@ See ARCHITECTURE → Finding types.
 - [x] Budget alarm verified (`wafgap-monthly`, $20, 80% actual / 100% forecast; DLQ alarm email subscription confirmed)
 
 ## M6 — Notifications
-- [ ] One GitHub Issue per `likely_exposed` finding, deduped with a hidden marker; update it on re-analysis; close it when the status is `fixed`
+- [x] One GitHub Issue per `likely_exposed` finding, deduped with a hidden marker; update it on re-analysis; close it when the status is `fixed` (also false positive / ignored, and when re-analysis says not exposed; private repos only, DECISIONS #44)
 - [ ] Optional Slack webhook
 - [ ] Weekly digest
 

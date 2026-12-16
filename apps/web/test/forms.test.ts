@@ -25,6 +25,8 @@ test("SECURITY: validation messages name fields, never values (the token is one)
 test("settings: only fields present are sent; remove clears the webhook", () => {
   assert.deepEqual(updateProjectBody(form({ name: "New", pollEnabledShown: "1", pollEnabled: "on" })), { ok: true, body: { name: "New", pollEnabled: true } });
   assert.deepEqual(updateProjectBody(form({ name: "New", pollEnabledShown: "1" })), { ok: true, body: { name: "New", pollEnabled: false } }, "unticked = off");
+  assert.deepEqual(updateProjectBody(form({ name: "New", githubIssuesEnabledShown: "1" })), { ok: true, body: { name: "New", githubIssuesEnabled: false } }, "issues unticked = off");
+  assert.deepEqual(updateProjectBody(form({ name: "New", githubIssuesEnabledShown: "1", githubIssuesEnabled: "on" })), { ok: true, body: { name: "New", githubIssuesEnabled: true } });
   assert.deepEqual(updateProjectBody(form({ name: "New", pollEnabled: "on" })), { ok: true, body: { name: "New" } }, "not shown = unchanged");
   assert.deepEqual(updateProjectBody(form({ removeSlack: "on", slackWebhookUrl: "" })), { ok: true, body: { slackWebhookUrl: null } });
   assert.deepEqual(updateProjectBody(form({ slackWebhookUrl: " https://hooks.slack.com/services/T0/B0/x " })), { ok: true, body: { slackWebhookUrl: "https://hooks.slack.com/services/T0/B0/x" } });

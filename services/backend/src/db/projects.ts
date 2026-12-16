@@ -16,6 +16,8 @@ export interface Project {
   githubInstallationId: number;
   framework: string;
   pollEnabled: boolean;
+  /** M6: open GitHub Issues for likely_exposed findings (private repos only). */
+  githubIssuesEnabled: boolean;
   githubDefaultBranch: string;
   /** Write-only through the API (responses only say whether it is set). Used by notify. */
   slackWebhookUrl: string | null;
@@ -36,7 +38,7 @@ export async function getProjectForJob(db: Database, id: string): Promise<Projec
 /** Never the credential columns: they stay in the DB until a job decrypts them. */
 export const PROJECT_COLUMNS = [
   'id', 'user_id', 'name', 'provider', 'cf_zone_id', 'hostnames', 'github_repo', 'github_installation_id',
-  'framework', 'poll_enabled', 'github_default_branch', 'slack_webhook_url', 'last_polled_at', 'last_event_at',
+  'framework', 'poll_enabled', 'github_issues_enabled', 'github_default_branch', 'slack_webhook_url', 'last_polled_at', 'last_event_at',
   'created_at',
 ] as const;
 
@@ -54,6 +56,7 @@ export function toProject(row: ProjectRow): Project {
     githubInstallationId: row.github_installation_id,
     framework: row.framework,
     pollEnabled: row.poll_enabled,
+    githubIssuesEnabled: row.github_issues_enabled,
     githubDefaultBranch: row.github_default_branch,
     slackWebhookUrl: row.slack_webhook_url,
     lastPolledAt: row.last_polled_at,
@@ -109,6 +112,7 @@ export async function listProjectsForUser(db: Database, userId: string): Promise
 export interface ProjectPatch {
   name?: string;
   pollEnabled?: boolean;
+  githubIssuesEnabled?: boolean;
   slackWebhookUrl?: string | null;
 }
 
@@ -119,6 +123,7 @@ export async function updateProject(db: Database, userId: string, projectId: str
     .set({
       ...(patch.name !== undefined ? { name: patch.name } : {}),
       ...(patch.pollEnabled !== undefined ? { poll_enabled: patch.pollEnabled } : {}),
+      ...(patch.githubIssuesEnabled !== undefined ? { github_issues_enabled: patch.githubIssuesEnabled } : {}),
       ...(patch.slackWebhookUrl !== undefined ? { slack_webhook_url: patch.slackWebhookUrl } : {}),
     })
     .where('id', '=', projectId)

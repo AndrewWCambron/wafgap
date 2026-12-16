@@ -55,6 +55,14 @@ Repo code is also untrusted (a repo could contain comments that try to steer the
 ### T7 — SSRF via user-supplied URLs
 Slack webhook URLs must match `https://hooks.slack.com/`. The v2 staging-replay URL will need allowlisting and must resolve to public IPs only. Design this before building v2.
 
+### T8: GitHub Issues as an output channel (M6)
+WAFGap writes into users' repositories, and the text it writes is built from untrusted input.
+- **Disclosure.** An issue saying "this endpoint is likely injectable" is a vulnerability report. Issues are only created in **private** repositories, checked with GitHub's `private` flag every time the job runs. Projects can turn issues off.
+- **Markdown injection.** Route patterns, the LLM's reasoning and suggested fix, and code-ref notes are untrusted (attack data and repo code steer the LLM). They only appear inside fenced code blocks whose fence is longer than any run of backticks in the text, so they can't @mention people, reference issues, or render links, images or HTML. Bidi-override and zero-width characters are removed. Titles keep path characters only. Everything else in the body is fixed text, enum labels, numbers, ISO dates and URLs built from validated parts (`isRepoFullName`, `isCommitSha`, `isSafeRepoPath`).
+- **Forged markers.** Anyone who can open an issue can paste `<!-- wafgap:finding:<id> -->`. An issue only counts as ours when our app's bot (`<slug>[bot]`, from `GET /app`) opened it and the body **starts** with the marker. Our own bodies can contain another finding's marker inside untrusted text, which is why the position matters.
+- **Least privilege.** The job's installation token is scoped to the one repository with `issues: write` and `metadata: read`. The API never calls GitHub for issues; it only queues `notify_finding`.
+- **Volume.** Issues follow analyses (capped per project per day) and triage. Bodies are updated only when the text changed, and comments are posted only on state changes.
+
 ## Out of scope for v1
 - SOC 2 and similar audits. We still write `PRIVACY.md` before onboarding real users.
 - Self-hosted deployments.

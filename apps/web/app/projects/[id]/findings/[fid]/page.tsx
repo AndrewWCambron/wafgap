@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api-errors";
 import { requireUser } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
 import { isUuid } from "@/lib/forms";
-import { blobUrl } from "@/lib/github";
+import { blobUrl, issueUrl } from "@/lib/github";
 import { verdictBadge } from "@/lib/verdicts";
 import { Pill, Untrusted } from "../../../../badges";
 import { ErrorNote, Loading } from "../../../../components";
@@ -114,6 +114,14 @@ async function Body({ params }: { params: Props["params"] }) {
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Status</h2>
         <StatusForm projectId={id} findingId={finding.id} status={finding.status} />
+        {issueUrl(project.githubRepo, finding.githubIssueNumber) && (
+          <p className="text-sm">
+            <a href={issueUrl(project.githubRepo, finding.githubIssueNumber)!} target="_blank" rel="noopener noreferrer" className="underline">
+              GitHub issue #{finding.githubIssueNumber}
+            </a>{" "}
+            <span className="text-zinc-500">(closed or reopened when you change the status)</span>
+          </p>
+        )}
       </section>
 
       <section className="space-y-3">

@@ -56,7 +56,7 @@ v1 is **static analysis only** (the LLM reads code). v2 adds **dynamic replay** 
 |---|---|---|
 | `apps/web` | Vercel | Dashboard, onboarding (connect Cloudflare + install GitHub App), findings list. **Never touches the database or secrets directly.** Calls the API **only from the Next.js server** (server components, route handlers, server actions) with the Clerk session token; the browser never calls the API, so the API needs no CORS (DECISIONS #36). Strict CSP with a per-request nonce (Clerk's middleware). |
 | `services/backend` (api) | AWS Lambda + API Gateway HTTP API at `api.wafgap.com` | REST API (Fastify via `@fastify/aws-lambda`). Verifies Clerk JWTs, enforces project ownership, encrypts tokens via KMS, enqueues scans. |
-| `services/backend` (worker) | AWS Lambda, SQS-triggered | Processes SQS jobs: `tick`, `poll_project`, `analyze_finding`, `notify`, `prune`. Reserved concurrency 5 bounds DB connections and LLM spend rate. |
+| `services/backend` (worker) | AWS Lambda, SQS-triggered | Processes SQS jobs: `tick`, `poll_project`, `analyze_finding`, `notify_finding`, `check_dependencies`, `prune`. The SQS event source's max concurrency (5) bounds DB connections and LLM spend rate. |
 | `packages/cloudflare` | library | GraphQL queries, pagination, response schemas. |
 | `packages/analyzer` | library | Attack classification, route matching, sanitization, LLM prompt building, verdict validation. Pure functions where possible. |
 | `packages/shared` | library | Zod schemas and types shared by web and backend (API contracts, verdict schema). |
@@ -122,6 +122,9 @@ poll_project(project_id)
      analyze_finding(project, finding, scan, commit, files) unless the finding is capped,
      its route isn't in the repo (noted 'route_not_in_repo', not retried as a leftover), or it was already analyzed with the same files and
      contents (fingerprint). Stop at today's remaining cap.
+  7. Issue sweep (issues on, GitHub configured): up to 10 open likely_exposed findings with no
+     issue that notify hasn't looked at in 24 h → notify_finding. Covers a lost enqueue, issues
+     just turned on, and findings analyzed before M6.
      If dependency findings were touched, enqueue check_dependencies(project).
 
 analyze_finding(project_id, finding_id, scan_id, commit_sha, files)
@@ -133,16 +136,26 @@ analyze_finding(project_id, finding_id, scan_id, commit_sha, files)
      structured outputs that return the verdict JSON. Add token usage to the scan row.
   5. Validate the verdict (acceptAnalysis → validateVerdict). On failure: verdict = 'unclear'.
   6. Save the verdict, model, prompt_version, commit SHA and file fingerprint. (M6: enqueue
-     notify if the verdict is likely_exposed and changed.)
+     If issues are on and the verdict is likely_exposed, or the finding already has an issue:
+     enqueue notify_finding.)
 
 check_dependencies(project_id)
   Read the lockfiles at HEAD; for each dependency finding not checked at this commit (or
   checked 24 h+ ago), look its CVE/GHSA ID up on OSV and record exposed / not exposed with
   the fixed version. 50 per run; more → another job.
 
-notify(finding_id)
-  Create or update ONE GitHub Issue per finding (a hidden marker comment in the body
-  prevents duplicates). Optionally post to the Slack webhook.
+notify_finding(project_id, finding_id)          (M6; also queued by PATCH .../findings/:fid)
+  Makes the finding's GitHub Issue match it, under an advisory lock per finding:
+  - wanted: OPEN while status = open and verdict = likely_exposed; otherwise CLOSED
+    (fixed → completed; false_positive / ignored → not planned; re-analysis not exposed →
+    completed with a comment). A closed issue reopens when the finding is exposed again.
+  - Project issues off → nothing. Public repo → nothing (the issue would publish the
+    weakness; DECISIONS #44). Only `issues: write` + `metadata: read`, for that one repo.
+  - ONE issue per finding: the stored issue number; if it was lost, an issue labeled
+    `wafgap`, opened by our app's bot, whose body STARTS with <!-- wafgap:finding:<id> -->.
+  - Body: untrusted text (route, reasoning, fix, notes) only inside fenced code blocks
+    (THREAT_MODEL T8). Raw event counts always shown. Updated only when the text changed.
+  Slack (optional) comes in a later PR.
 
 prune (daily)
   Delete attack_events older than 30 days. Findings are kept.
@@ -168,14 +181,14 @@ GET    /me
 POST   /projects                         { name, githubRepo, hostnames, provider: 'cloudflare', cloudflare: { zoneId, apiToken } }
 GET    /projects
 GET    /projects/:id
-PATCH  /projects/:id                     { name?, pollEnabled?, slackWebhookUrl? }
+PATCH  /projects/:id                     { name?, pollEnabled?, githubIssuesEnabled?, slackWebhookUrl? }
 DELETE /projects/:id                     deletes the encrypted token, events and findings
 POST   /projects/:id/scans               manual scan → 202 (429: one at a time, 1 per 10 min)
 GET    /projects/:id/scans?cursor&limit
 GET    /projects/:id/events?cursor&limit&path&attackClass&since&until (?findingId= for one finding's events)
 GET    /projects/:id/findings?cursor&limit&verdict&status&path
 GET    /projects/:id/findings/:fid       one finding (404 if not in the user's project)
-PATCH  /projects/:id/findings/:fid       { status: 'open'|'fixed'|'false_positive'|'ignored' }
+PATCH  /projects/:id/findings/:fid       { status: 'open'|'fixed'|'false_positive'|'ignored' }  (queues notify_finding)
 GET    /projects/:id/dependency-findings?cursor&limit&exposure&status
 PATCH  /projects/:id/dependency-findings/:fid   { status }
 POST   /cloudflare/check                 { zoneId, apiToken } → { ok: true } or the same 400s as POST /projects; stores nothing; 10/min per user

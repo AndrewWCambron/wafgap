@@ -129,6 +129,7 @@ export class WafgapStack extends Stack {
         ...shared,
         MAX_ANALYSES_PER_PROJECT_PER_DAY: String(config.maxAnalysesPerProjectPerDay),
         MAX_ANALYSES_GLOBAL_PER_DAY: String(config.maxAnalysesGlobalPerDay),
+        APP_URL: config.appUrl ?? config.clerk.authorizedParties[0]!,
         ...(config.llmModel ? { LLM_MODEL: config.llmModel } : {}),
       },
     });

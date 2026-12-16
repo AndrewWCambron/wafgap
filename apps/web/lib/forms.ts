@@ -47,6 +47,7 @@ export function updateProjectBody(f: Fields): { ok: true; body: z.infer<typeof U
   if (f.get("name") !== null) raw.name = text(f, "name");
   // An unticked checkbox sends nothing, so the form marks that the field was shown.
   if (text(f, "pollEnabledShown") === "1") raw.pollEnabled = text(f, "pollEnabled") === "on";
+  if (text(f, "githubIssuesEnabledShown") === "1") raw.githubIssuesEnabled = text(f, "githubIssuesEnabled") === "on";
   if (text(f, "removeSlack") === "on") raw.slackWebhookUrl = null;
   else if (text(f, "slackWebhookUrl").trim()) raw.slackWebhookUrl = text(f, "slackWebhookUrl").trim();
   const r = UpdateProjectBodySchema.safeParse(raw);

@@ -26,6 +26,15 @@ export function parseCallbackParams(params: Record<string, string | string[] | u
 }
 
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+/** owner/name, without "." or ".." segments (the backend's isRepoFullName). */
+const isRepo = (repo: string) => repo.length <= 200 && REPO.test(repo) && repo.split("/").every((p) => p !== "." && p !== "..");
+
+/** The issue WAFGap opened for a finding; null when the parts aren't valid. */
+export function issueUrl(repo: string, issueNumber: number | null): string | null {
+  if (issueNumber === null || !Number.isSafeInteger(issueNumber) || issueNumber <= 0 || !isRepo(repo)) return null;
+  return `https://github.com/${repo}/issues/${issueNumber}`;
+}
 const SHA = /^[0-9a-f]{40}$/;
 const UNSAFE = /[\u0000-\u001f\u007f\\]/;
 
@@ -40,7 +49,7 @@ export function isSafeRepoPath(path: string): boolean {
  * from LLM output, already validated, but it is checked again here before it becomes a URL).
  */
 export function blobUrl(repo: string, sha: string | null, file: string, startLine: number, endLine: number): string | null {
-  if (!sha || !SHA.test(sha) || !REPO.test(repo) || repo.split("/").some((p) => p === "." || p === "..") || !isSafeRepoPath(file)) return null;
+  if (!sha || !SHA.test(sha) || !isRepo(repo) || !isSafeRepoPath(file)) return null;
   if (!Number.isInteger(startLine) || !Number.isInteger(endLine) || startLine < 1 || endLine < startLine || endLine > 1_000_000) return null;
   const path = file.split("/").map(encodeURIComponent).join("/");
   return `https://github.com/${repo}/blob/${sha}/${path}#L${startLine}${endLine > startLine ? `-L${endLine}` : ""}`;

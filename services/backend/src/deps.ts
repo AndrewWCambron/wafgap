@@ -48,13 +48,16 @@ export function buildWorkerDeps(env: Record<string, string | undefined>): Worker
   const { db } = createDb(c.DATABASE_URL);
   const cipher = createTokenCipher(c);
   if (!c.QUEUE_URL) throw new Error('QUEUE_URL is required for the worker');
+  const github = c.GITHUB_APP_CLIENT_ID && c.GITHUB_APP_PRIVATE_KEY ? createGitHubClient({ appId: c.GITHUB_APP_CLIENT_ID, privateKey: c.GITHUB_APP_PRIVATE_KEY }) : null;
   return {
     db,
     now: () => new Date(),
     queue: sqsJobQueue(new SQSClient({}), c.QUEUE_URL),
     createCfClient,
     getCfToken: decryptingTokenSource(db, cipher),
-    repo: c.GITHUB_APP_CLIENT_ID && c.GITHUB_APP_PRIVATE_KEY ? createRepoReader(createGitHubClient({ appId: c.GITHUB_APP_CLIENT_ID, privateKey: c.GITHUB_APP_PRIVATE_KEY })) : null,
+    repo: github ? createRepoReader(github) : null,
+    github,
+    appUrl: c.APP_URL ?? null,
     llm: c.LLM_API_KEY ? createLlm({ apiKey: c.LLM_API_KEY, model: c.LLM_MODEL }) : null,
     osv: createOsvClient(),
     maxFindings: c.MAX_FINDINGS_PER_PROJECT,
