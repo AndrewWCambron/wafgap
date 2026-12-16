@@ -64,11 +64,17 @@ See ARCHITECTURE → Finding types.
 - [x] Weekly digest: a comment on one "WAFGap weekly digest" issue per private repo, Mondays (DECISIONS #46). Email digest moves to M7
 
 ## M7 — Polish for launch
-- [ ] Landing page with a demo GIF
+- [ ] Landing page with a demo GIF (page done; the demo video is still to record, then set `HAS_DEMO_VIDEO` in `apps/web/app/landing/sections.tsx`)
 - [ ] README with the architecture diagram + threat model summary
 - [ ] `PRIVACY.md` (what we store, what goes to the LLM provider, retention)
 - [ ] Usage caps surfaced in the UI
 - [ ] Weekly digest by email (Amazon SES: verified domain, leave the sandbox; addresses from Clerk; unsubscribe link). Reaches public-repo users and covers all of a user's projects
+
+Launch tasks:
+- [ ] Clerk production instance (custom domain, production keys in Vercel and Secrets Manager)
+- [ ] GitHub App `wafgap`: switch installation to "Any account"
+- [ ] Raise the account's Lambda concurrent executions quota (10 → 1000; Service Quotas, free)
+- [ ] Keyless LLM access: Anthropic Workload Identity Federation from the worker's AWS role, then delete the `wafgap-prod-worker` API key (expires ~2027-03-15)
 
 ## Later (v2+)
 - Dynamic replay against a user-provided staging URL (needs SSRF protections first, see THREAT_MODEL T7)
