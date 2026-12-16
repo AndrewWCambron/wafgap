@@ -11,7 +11,9 @@ export function StatusForm({ projectId, findingId, status }: { projectId: string
   const [result, action, pending] = useActionState(setFindingStatus.bind(null, projectId, findingId), IDLE);
   return (
     <form action={action} className="flex items-center gap-3">
-      <select name="status" defaultValue={status} className={`${inputClass} max-w-48`}>
+      {/* After the action, React resets the form to each field's default, but a <select> only takes
+          defaultValue when it mounts: the key remounts it with the saved status once the page refreshes. */}
+      <select key={status} name="status" defaultValue={status} className={`${inputClass} max-w-48`}>
         {Object.entries(STATUS_LABELS).map(([value, label]) => (
           <option key={value} value={value}>
             {label}
