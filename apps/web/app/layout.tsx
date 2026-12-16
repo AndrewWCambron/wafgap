@@ -41,6 +41,9 @@ async function Document({ children }: { children: React.ReactNode }) {
                 <Link href="/github" className="text-sm text-zinc-600 hover:text-zinc-900">
                   GitHub
                 </Link>
+                <Link href="/account" className="text-sm text-zinc-600 hover:text-zinc-900">
+                  Account
+                </Link>
               </Show>
               <div className="ml-auto">
                 <Show when="signed-out">

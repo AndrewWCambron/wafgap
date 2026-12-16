@@ -65,3 +65,10 @@ export function formatWait(seconds: number | null): string {
   if (seconds < 90) return `${Math.ceil(seconds)} seconds`;
   return `${Math.ceil(seconds / 60)} minutes`;
 }
+
+/** Account deletion: the exact phrase to type (case and surrounding spaces don't matter). */
+export const DELETE_ACCOUNT_PHRASE = "delete my account";
+export function isDeleteAccountConfirmed(f: Fields): boolean {
+  const v = f.get("confirm");
+  return typeof v === "string" && v.trim().toLowerCase() === DELETE_ACCOUNT_PHRASE;
+}

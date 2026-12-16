@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cloudflareCheckBody, createProjectBody, formatWait, isUuid, parseHostnames, updateProjectBody } from "../lib/forms";
+import { cloudflareCheckBody, createProjectBody, formatWait, isDeleteAccountConfirmed, isUuid, parseHostnames, updateProjectBody } from "../lib/forms";
 
 const TOKEN = "cfut_SECRETTOKEN_0123456789abcdef";
 const form = (o: Record<string, string>) => ({ get: (k: string) => (k in o ? o[k]! : null) });
@@ -43,4 +43,11 @@ test("wait times read naturally", () => {
   assert.equal(formatWait(null), "a moment");
   assert.equal(formatWait(45), "45 seconds");
   assert.equal(formatWait(540), "9 minutes");
+});
+
+test("account deletion needs the exact phrase", () => {
+  assert.equal(isDeleteAccountConfirmed(form({ confirm: "delete my account" })), true);
+  assert.equal(isDeleteAccountConfirmed(form({ confirm: "  Delete My Account " })), true, "case and outer spaces don't matter");
+  for (const v of ["delete", "delete my  account", "delete my account!", ""]) assert.equal(isDeleteAccountConfirmed(form({ confirm: v })), false, v);
+  assert.equal(isDeleteAccountConfirmed(form({})), false);
 });
