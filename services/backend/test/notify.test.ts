@@ -2,7 +2,8 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createDb } from '../src/db/client.js';
-import { findingsNeedingIssue } from '../src/db/notify.js';
+import { findingsToNotify } from '../src/db/notify.js';
+import { createSlackPoster, slackEscape, slackMessage, SlackError, type SlackMessage, type SlackPostResult } from '../src/notify/slack.js';
 import type { GitHubIssue, InstallationRepo } from '../src/github/client.js';
 import { isOurIssue, notifyFinding, wantedIssue, type IssueGitHub } from '../src/jobs/notifyFinding.js';
 import type { Job, JobQueue } from '../src/jobs/queue.js';
@@ -230,14 +231,27 @@ async function seedFinding(projectId: string, over: Record<string, unknown> = {}
   return r.id;
 }
 
-async function setup(opts: Parameters<typeof fakeGitHub>[0] = {}) {
+const ISSUES = { issues: true, slack: false };
+const WEBHOOK = 'https://hooks.slack.com/services/T000/B000/SECRETPART';
+
+async function setup(opts: Parameters<typeof fakeGitHub>[0] & { slack?: boolean; slackStatus?: number; noGitHub?: boolean } = {}) {
   const user = await seedUser(db, users);
-  const projectId = await seedProject(db, user.userId);
+  const projectId = await seedProject(db, user.userId, opts.slack ? { slack: WEBHOOK } : {});
   const fake = fakeGitHub(opts);
-  const run = (findingId: string, pid = projectId) =>
-    notifyFinding({ type: 'notify_finding', projectId: pid, findingId }, { db, github: fake.gh, now: () => NOW, appUrl: 'https://app.wafgap.com' });
+  const posts: Array<{ url: string; message: SlackMessage }> = [];
+  const postSlack = async (url: string, message: SlackMessage): Promise<SlackPostResult> => {
+    posts.push({ url, message });
+    return opts.slackStatus ? { ok: false, status: opts.slackStatus } : { ok: true };
+  };
+  const full = (findingId: string, pid = projectId) =>
+    notifyFinding(
+      { type: 'notify_finding', projectId: pid, findingId },
+      { db, github: opts.noGitHub ? null : fake.gh, postSlack, now: () => NOW, appUrl: 'https://app.wafgap.com' },
+    );
+  const run = async (findingId: string, pid = projectId) => (await full(findingId, pid)).issue;
   const row = (id: string) => db.selectFrom('findings').select(['github_issue_number', 'notified_at']).where('id', '=', id).executeTakeFirstOrThrow();
-  return { user, projectId, ...fake, run, row };
+  const slackAt = async (id: string) => (await db.selectFrom('findings').select('slack_notified_at').where('id', '=', id).executeTakeFirstOrThrow()).slack_notified_at;
+  return { user, projectId, ...fake, run, full, row, posts, slackAt };
 }
 
 test('creates one labeled issue for an open likely_exposed finding; a replay changes nothing', async () => {
@@ -263,8 +277,8 @@ test('SECURITY: public repos never get an issue; the finding is not re-checked f
   assert.equal(s.issues.length, 0);
   assert.ok(!s.calls.some((c) => c === 'createIssue' || c === 'ensureLabel'));
   assert.deepEqual(await s.row(fid), { github_issue_number: null, notified_at: NOW });
-  assert.deepEqual(await findingsNeedingIssue(db, s.projectId, NOW), []);
-  assert.deepEqual(await findingsNeedingIssue(db, s.projectId, new Date(NOW.getTime() + 25 * 3600 * 1000)), [fid]);
+  assert.deepEqual(await findingsToNotify(db, s.projectId, NOW, ISSUES), []);
+  assert.deepEqual(await findingsToNotify(db, s.projectId, new Date(NOW.getTime() + 25 * 3600 * 1000), ISSUES), [fid]);
 });
 
 test('issues off for the project: nothing is touched', async () => {
@@ -362,7 +376,7 @@ test('sweep: open likely_exposed findings without an issue, newest first, capped
   await seedFinding(s.projectId, { verdict: 'likely_handled' });
   await seedFinding(s.projectId, { status: 'fixed' });
   await seedFinding(s.projectId, { github_issue_number: 5 });
-  assert.deepEqual(await findingsNeedingIssue(db, s.projectId, NOW), [exposed]);
+  assert.deepEqual(await findingsToNotify(db, s.projectId, NOW, ISSUES), [exposed]);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -403,6 +417,164 @@ test('PATCH project toggles githubIssuesEnabled and returns it', async () => {
     const res = await apiCall(app, alice, 'PATCH', `/projects/${pid}`, { githubIssuesEnabled: false });
     assert.equal(res.statusCode, 200);
     assert.equal(res.json().githubIssuesEnabled, false);
+  } finally {
+    await app.close();
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Slack (M6 PR 2)
+
+test('slackEscape: & < > only, so no control sequences survive', () => {
+  assert.equal(slackEscape('<!channel> <@U1> <https://evil|x> a&b'), '&lt;!channel&gt; &lt;@U1&gt; &lt;https://evil|x&gt; a&amp;b');
+});
+
+test('SECURITY: slackMessage escapes the route; links only from validated parts; no LLM text', () => {
+  const m = slackMessage(
+    { ...finding({ routePattern: '/x/<!channel>/<@U123>/<https://evil.example|click>/`tick`/‮abc', reasoning: 'SECRET REASONING' }) },
+    { appUrl: 'https://app.wafgap.com', issueUrl: 'https://github.com/me/app/issues/3' },
+  );
+  for (const bad of ['<!channel>', '<@U123>', '<https://evil', '‮', 'SECRET REASONING', '`tick`']) assert.ok(!m.text.includes(bad), bad);
+  assert.ok(m.text.includes('&lt;!channel&gt;'));
+  // The only <...> sequences are our two links.
+  assert.deepEqual(m.text.match(/<[^>]*>/g), [
+    '<https://app.wafgap.com/projects/22222222-2222-4222-8222-222222222222/findings/11111111-1111-4111-8111-111111111111|Open in WAFGap>',
+    '<https://github.com/me/app/issues/3|GitHub issue>',
+  ]);
+  assert.match(m.text, /`GET \/x\/.*` looks exposed to SQL injection \(confidence: high\)\./);
+  assert.match(m.text, /3 blocked requests/);
+  assert.equal(m.unfurl_links, false);
+  assert.equal(m.unfurl_media, false);
+  const plain = slackMessage(finding({ method: 'g<e>t', eventCount: 1 }), { appUrl: null, issueUrl: null });
+  assert.ok(!/<|>/.test(plain.text.replace(/&lt;|&gt;/g, '')));
+  assert.match(plain.text, /`ANY \/api\/search`/);
+  assert.match(plain.text, /1 blocked request so/);
+});
+
+test('SECURITY: the Slack poster never puts the webhook URL in errors; only 429/5xx retried; no redirects', async () => {
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const respond = (statuses: number[]) => {
+    calls.length = 0;
+    return createSlackPoster({
+      fetch: (async (url: string, init: RequestInit) => {
+        calls.push({ url, init });
+        return new Response('x', { status: statuses[Math.min(calls.length - 1, statuses.length - 1)]! });
+      }) as typeof fetch,
+      retry: { sleep: async () => {}, maxAttempts: 3 },
+    });
+  };
+  const msg = slackMessage(finding(), { appUrl: null, issueUrl: null });
+  assert.deepEqual(await respond([200])(WEBHOOK, msg), { ok: true });
+  assert.equal(calls[0]!.init.redirect, 'error');
+  assert.equal(calls[0]!.init.method, 'POST');
+  assert.deepEqual(JSON.parse(String(calls[0]!.init.body)), msg);
+
+  assert.deepEqual(await respond([404])(WEBHOOK, msg), { ok: false, status: 404 });
+  assert.equal(calls.length, 1, '4xx is not retried');
+
+  const err = await respond([503]).call(null, WEBHOOK, msg).catch((e: unknown) => e);
+  assert.ok(err instanceof SlackError);
+  assert.equal(calls.length, 3, '5xx retried');
+  assert.ok(!String(err.message).includes('hooks.slack.com') && !String(err.stack).includes('SECRETPART'));
+
+  const net = await createSlackPoster({ fetch: (async () => { throw new TypeError(`fetch failed ${WEBHOOK}`); }) as never, retry: { sleep: async () => {}, maxAttempts: 2 } })(WEBHOOK, msg).catch((e: unknown) => e);
+  assert.ok(net instanceof SlackError && !JSON.stringify({ m: net.message, s: net.stack }).includes('SECRETPART'));
+
+  calls.length = 0;
+  const bad = await respond([200])('https://evil.example/hook', msg).catch((e: unknown) => e);
+  assert.ok(bad instanceof SlackError && bad.kind === 'invalid_url');
+  assert.equal(calls.length, 0, 'a non-Slack URL is never fetched');
+});
+
+test('Slack: one post per exposure; re-armed when no longer exposed; posts again on re-exposure', async () => {
+  const s = await setup({ slack: true });
+  const fid = await seedFinding(s.projectId);
+  const r1 = await s.full(fid);
+  assert.deepEqual(r1, { issue: 'created', slack: 'posted' });
+  assert.equal(s.posts.length, 1);
+  assert.equal(s.posts[0]!.url, WEBHOOK);
+  assert.ok(s.posts[0]!.message.text.includes('/issues/1|GitHub issue>'), 'links the issue just created');
+  assert.equal((await s.slackAt(fid))?.getTime(), NOW.getTime());
+
+  assert.equal((await s.full(fid)).slack, 'already_posted');
+  assert.equal(s.posts.length, 1, 'a replay or re-analysis does not post again');
+
+  await db.updateTable('findings').set({ status: 'fixed' }).where('id', '=', fid).execute();
+  assert.equal((await s.full(fid)).slack, 'rearmed');
+  assert.equal(await s.slackAt(fid), null);
+  assert.equal(s.posts.length, 1, 'closing does not post');
+  assert.equal((await s.full(fid)).slack, 'nothing');
+
+  await db.updateTable('findings').set({ status: 'open' }).where('id', '=', fid).execute();
+  assert.equal((await s.full(fid)).slack, 'posted');
+  assert.equal(s.posts.length, 2);
+
+  await db.updateTable('findings').set({ verdict: 'likely_handled' }).where('id', '=', fid).execute();
+  assert.equal((await s.full(fid)).slack, 'rearmed');
+});
+
+test('Slack is independent of issues: public repo, issues off, GitHub not configured', async () => {
+  const pub = await setup({ slack: true, private: false });
+  const f1 = await seedFinding(pub.projectId);
+  assert.deepEqual(await pub.full(f1), { issue: 'public_repo', slack: 'posted' });
+  assert.ok(!pub.posts[0]!.message.text.includes('GitHub issue'));
+
+  const off = await setup({ slack: true });
+  await db.updateTable('projects').set({ github_issues_enabled: false }).where('id', '=', off.projectId).execute();
+  const f2 = await seedFinding(off.projectId);
+  assert.deepEqual(await off.full(f2), { issue: 'disabled', slack: 'posted' });
+  assert.deepEqual(off.calls, []);
+
+  const none = await setup({ slack: true, noGitHub: true });
+  const f3 = await seedFinding(none.projectId);
+  assert.deepEqual(await none.full(f3), { issue: 'github_off', slack: 'posted' });
+});
+
+test('Slack: no webhook → never posts; a rejected webhook is recorded, not retried, re-swept after a day', async () => {
+  const s = await setup();
+  const fid = await seedFinding(s.projectId);
+  assert.equal((await s.full(fid)).slack, 'off');
+  assert.equal(s.posts.length, 0);
+
+  const r = await setup({ slack: true, slackStatus: 404 });
+  await db.updateTable('projects').set({ github_issues_enabled: false }).where('id', '=', r.projectId).execute();
+  const f = await seedFinding(r.projectId);
+  assert.deepEqual(await r.full(f), { issue: 'disabled', slack: 'rejected', slackStatus: 404 });
+  assert.equal(await r.slackAt(f), null);
+  const slackOnly = { issues: false, slack: true };
+  assert.deepEqual(await findingsToNotify(db, r.projectId, NOW, slackOnly), [], 'not every poll');
+  assert.deepEqual(await findingsToNotify(db, r.projectId, new Date(NOW.getTime() + 25 * 3600 * 1000), slackOnly), [f]);
+});
+
+test("SECURITY: Slack never posts for another project's finding", async () => {
+  const a = await setup({ slack: true });
+  const b = await setup({ slack: true });
+  const fid = await seedFinding(b.projectId);
+  assert.deepEqual(await a.full(fid, a.projectId), { issue: 'gone', slack: 'nothing' });
+  assert.equal(a.posts.length, 0);
+});
+
+test('sweep with Slack only: exposed findings not yet posted; none when no channel is on', async () => {
+  const s = await setup({ slack: true });
+  const posted = await seedFinding(s.projectId, { slack_notified_at: NOW, github_issue_number: 4 });
+  const notPosted = await seedFinding(s.projectId, { github_issue_number: 5 });
+  assert.deepEqual(await findingsToNotify(db, s.projectId, NOW, { issues: false, slack: true }), [notPosted]);
+  assert.deepEqual(await findingsToNotify(db, s.projectId, NOW, { issues: true, slack: false }), []);
+  assert.deepEqual(await findingsToNotify(db, s.projectId, NOW, { issues: false, slack: false }), []);
+  void posted;
+});
+
+test('PATCH finding status queues notify_finding with only Slack on', async () => {
+  const jobs: Job[] = [];
+  const queue: JobQueue = { async enqueue(j) { jobs.push(j); } };
+  const app = testApp(db, { writes: { queue } as never });
+  const alice = await seedUser(db, users);
+  const pid = await seedProject(db, alice.userId, { slack: WEBHOOK });
+  await db.updateTable('projects').set({ github_issues_enabled: false }).where('id', '=', pid).execute();
+  const posted = await seedFinding(pid, { slack_notified_at: NOW });
+  try {
+    assert.equal((await apiCall(app, alice, 'PATCH', `/projects/${pid}/findings/${posted}`, { status: 'fixed' })).statusCode, 200);
+    assert.deepEqual(jobs, [{ type: 'notify_finding', projectId: pid, findingId: posted }], 'so Slack re-arms');
   } finally {
     await app.close();
   }

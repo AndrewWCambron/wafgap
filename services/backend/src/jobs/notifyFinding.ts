@@ -1,5 +1,6 @@
 /**
- * notify_finding (M6): makes the finding's GitHub Issue match the finding.
+ * notify_finding (M6): makes the finding's GitHub Issue match the finding, then tells Slack once
+ * per exposure (when the project has a webhook).
  *
  * Wanted: an OPEN issue while the finding is open and likely_exposed; otherwise a closed one
  * (or none, if it never had one). Only private repos get issues: on a public repo the issue would
@@ -12,16 +13,20 @@
  */
 import { sql } from 'kysely';
 import type { Database } from '../db/client.js';
-import { getFindingForNotify, recordIssue, touchNotified, type NotifyFinding } from '../db/notify.js';
+import { getFindingForNotify, recordIssue, setSlackNotified, touchNotified, type NotifyFinding } from '../db/notify.js';
 import { getProjectForJob, type Project } from '../db/projects.js';
 import type { GitHubClient, GitHubIssue } from '../github/client.js';
 import { hasMarker, ISSUE_COMMENTS, ISSUE_LABEL, issueBody, issueTitle } from '../notify/issue.js';
+import { slackMessage, type SlackPoster } from '../notify/slack.js';
+import { isRepoFullName } from '../github/paths.js';
 import type { Job } from './queue.js';
 
 export type NotifyJob = Extract<Job, { type: 'notify_finding' }>;
+/** What happened to the issue. */
 export type NotifyOutcome =
   | 'gone'
   | 'disabled'
+  | 'github_off'
   | 'nothing'
   | 'public_repo'
   | 'repo_unavailable'
@@ -37,9 +42,21 @@ export type IssueGitHub = Pick<
   'getRepository' | 'appBotLogin' | 'ensureLabel' | 'listIssuesWithLabel' | 'getIssue' | 'createIssue' | 'updateIssue' | 'commentOnIssue'
 >;
 
+/** What happened on Slack. */
+export type SlackOutcome = 'off' | 'posted' | 'already_posted' | 'rejected' | 'rearmed' | 'nothing';
+
+export interface NotifyResult {
+  issue: NotifyOutcome;
+  slack: SlackOutcome;
+  /** Slack's status when it refused the webhook (the URL itself is never logged). */
+  slackStatus?: number;
+}
+
 export interface NotifyDeps {
   db: Database;
-  github: IssueGitHub;
+  /** null: GitHub isn't configured (local); issues are skipped, Slack still works. */
+  github: IssueGitHub | null;
+  postSlack: SlackPoster;
   now: () => Date;
   /** Dashboard origin for the issue's link back; null: no link. */
   appUrl: string | null;
@@ -61,23 +78,53 @@ export function isOurIssue(issue: GitHubIssue, botLogin: string, findingId: stri
   return issue.authorIsBot && issue.authorLogin === botLogin && hasMarker(issue.body, findingId);
 }
 
-export async function notifyFinding(job: NotifyJob, deps: NotifyDeps): Promise<NotifyOutcome> {
+export async function notifyFinding(job: NotifyJob, deps: NotifyDeps): Promise<NotifyResult> {
   const project = await getProjectForJob(deps.db, job.projectId);
-  if (!project) return 'gone';
+  if (!project) return { issue: 'gone', slack: 'nothing' };
   // Every query below runs on the transaction: the pool has one connection per Lambda.
   return deps.db.transaction().execute(async (trx) => {
     await sql`select pg_advisory_xact_lock(hashtextextended(${`wafgap:notify:${job.findingId}`}, 0))`.execute(trx);
     // Scoped by project: a job naming another project's finding finds nothing.
     const finding = await getFindingForNotify(trx, project.id, job.findingId);
-    if (!finding) return 'gone';
-    return sync(trx, project, finding, deps);
+    if (!finding) return { issue: 'gone', slack: 'nothing' };
+    const issue = await syncIssue(trx, project, finding, deps);
+    // After the issue, so the message can link to it. A GitHub failure throws first and the
+    // retry posts to Slack then.
+    const after = issue === 'created' || issue === 'adopted' ? await getFindingForNotify(trx, project.id, finding.id) : finding;
+    return { issue, ...(await syncSlack(trx, project, after ?? finding, deps)) };
   });
 }
 
-async function sync(db: Database, project: Project, f: NotifyFinding, deps: NotifyDeps): Promise<NotifyOutcome> {
-  const { github } = deps;
+/**
+ * Slack: one post per exposure. Posted while the finding is open + likely_exposed and not yet
+ * posted; re-armed (slack_notified_at cleared) once it stops being exposed, so a later exposure
+ * posts again. Closing doesn't post. Public repos too: the channel is the team's own.
+ */
+async function syncSlack(db: Database, project: Project, f: NotifyFinding, deps: NotifyDeps): Promise<Pick<NotifyResult, 'slack' | 'slackStatus'>> {
+  if (!project.slackWebhookUrl) return { slack: 'off' };
+  const wanted = wantedIssue(f);
+  if (!wanted.open) {
+    if (f.slackNotifiedAt === null) return { slack: 'nothing' };
+    await setSlackNotified(db, project.id, f.id, null);
+    return { slack: 'rearmed' };
+  }
+  if (f.slackNotifiedAt !== null) return { slack: 'already_posted' };
+  const issueUrl = f.githubIssueNumber !== null && isRepoFullName(project.githubRepo) ? `https://github.com/${project.githubRepo}/issues/${f.githubIssueNumber}` : null;
+  const res = await deps.postSlack(project.slackWebhookUrl, slackMessage(f, { appUrl: deps.appUrl, issueUrl }));
+  if (!res.ok) {
+    // Permanent (revoked webhook, archived channel): not retried now; the daily sweep tries again.
+    await touchNotified(db, project.id, f.id, deps.now());
+    return { slack: 'rejected', slackStatus: res.status };
+  }
+  await setSlackNotified(db, project.id, f.id, deps.now());
+  return { slack: 'posted' };
+}
+
+async function syncIssue(db: Database, project: Project, f: NotifyFinding, deps: NotifyDeps): Promise<NotifyOutcome> {
   const at = deps.now();
   if (!project.githubIssuesEnabled) return 'disabled';
+  if (!deps.github) return 'github_off';
+  const github = deps.github;
   const wanted = wantedIssue(f);
   if (f.githubIssueNumber === null && !wanted.open) return 'nothing';
 

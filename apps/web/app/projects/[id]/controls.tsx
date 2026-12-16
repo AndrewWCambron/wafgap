@@ -44,7 +44,7 @@ export function Settings({ project }: { project: ProjectDto }) {
       <label className={labelClass}>
         <span className="font-medium">Slack webhook</span>
         <input name="slackWebhookUrl" type="url" autoComplete="off" className={inputClass} placeholder={project.slackWebhookConfigured ? "Configured (enter a new URL to replace it)" : "https://hooks.slack.com/services/…"} />
-        <span className="block text-xs text-zinc-500">Write-only: the URL is never shown again.</span>
+        <span className="block text-xs text-zinc-500">One message when a finding becomes likely exposed (again after it was triaged or handled). Write-only: the URL is never shown again.</span>
       </label>
       {project.slackWebhookConfigured && (
         <label className="flex items-center gap-2 text-sm">

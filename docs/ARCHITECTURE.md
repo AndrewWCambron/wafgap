@@ -122,9 +122,10 @@ poll_project(project_id)
      analyze_finding(project, finding, scan, commit, files) unless the finding is capped,
      its route isn't in the repo (noted 'route_not_in_repo', not retried as a leftover), or it was already analyzed with the same files and
      contents (fingerprint). Stop at today's remaining cap.
-  7. Issue sweep (issues on, GitHub configured): up to 10 open likely_exposed findings with no
-     issue that notify hasn't looked at in 24 h → notify_finding. Covers a lost enqueue, issues
-     just turned on, and findings analyzed before M6.
+  7. Notify sweep: up to 10 open likely_exposed findings missing an issue (issues on, GitHub
+     configured) or a Slack post (webhook set) that notify hasn't looked at in 24 h →
+     notify_finding. Covers a lost enqueue, a channel just turned on, and findings analyzed
+     before M6.
      If dependency findings were touched, enqueue check_dependencies(project).
 
 analyze_finding(project_id, finding_id, scan_id, commit_sha, files)
@@ -136,8 +137,8 @@ analyze_finding(project_id, finding_id, scan_id, commit_sha, files)
      structured outputs that return the verdict JSON. Add token usage to the scan row.
   5. Validate the verdict (acceptAnalysis → validateVerdict). On failure: verdict = 'unclear'.
   6. Save the verdict, model, prompt_version, commit SHA and file fingerprint. (M6: enqueue
-     If issues are on and the verdict is likely_exposed, or the finding already has an issue:
-     enqueue notify_finding.)
+     If issues are on or a Slack webhook is set, and the verdict is likely_exposed or the
+     finding already has an issue or a Slack post: enqueue notify_finding.)
 
 check_dependencies(project_id)
   Read the lockfiles at HEAD; for each dependency finding not checked at this commit (or
@@ -155,7 +156,15 @@ notify_finding(project_id, finding_id)          (M6; also queued by PATCH .../fi
     `wafgap`, opened by our app's bot, whose body STARTS with <!-- wafgap:finding:<id> -->.
   - Body: untrusted text (route, reasoning, fix, notes) only inside fenced code blocks
     (THREAT_MODEL T8). Raw event counts always shown. Updated only when the text changed.
-  Slack (optional) comes in a later PR.
+  Then Slack, when the project has a webhook (independent of issues: public repos and issues
+  off still get it):
+  - ONE post per exposure: posted while open + likely_exposed and slack_notified_at is null;
+    when the finding stops being exposed, slack_notified_at is cleared (re-armed) without
+    posting, so a later exposure posts again.
+  - Message: method, escaped route, attack class, confidence, raw blocked count, links to the
+    finding and the issue. No LLM text.
+  - Slack refusing the webhook (4xx) is logged with the status only and not retried; the
+    daily sweep tries again. 429/5xx and network errors fail the job (SQS retries).
 
 prune (daily)
   Delete attack_events older than 30 days. Findings are kept.

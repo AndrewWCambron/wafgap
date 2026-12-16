@@ -19,8 +19,8 @@ src/
   github/             createGitHubClient: app JWT, repo-scoped cached installation tokens, getInstallation/getHeadSha/getTree/getFileAtRef (validated inputs, capped responses); webhook signature check. Pass ids, never tokens
   cloudflare/         wires createCloudflareClient (@wafgap/cloudflare: fetch, pagination, retries) with the decrypted token
   llm/                provider client implementing analyzer's interface
-  jobs/               pollProject.ts, planAnalyses.ts, analyzeFinding.ts, checkDependencies.ts, maintenance.ts (tick, prune), notifyFinding.ts (GitHub Issues)
-  notify/             issue.ts: pure issue title/body rendering (untrusted text only in code blocks, THREAT_MODEL T8)
+  jobs/               pollProject.ts, planAnalyses.ts, analyzeFinding.ts, checkDependencies.ts, maintenance.ts (tick, prune), notifyFinding.ts (GitHub Issues, Slack)
+  notify/             issue.ts: pure issue title/body rendering (untrusted text only in code blocks, THREAT_MODEL T8); slack.ts: escaped message + webhook POST (URL never logged, T7)
   api/                app.ts, lambda.ts (entry) + lambdaHandler.ts (@fastify/aws-lambda adapter: base64 bodies decoded to bytes, comma query parsing off), local.ts, routes/
   worker/             runner.ts (createJobRunner: one job, shared with dev:api), sqs.ts (handleSqsBatch: zod-parse each record, partial batch failures), lambda.ts (entry)
 ```

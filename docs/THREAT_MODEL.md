@@ -53,7 +53,11 @@ An attacker floods a customer's zone to inflate our LLM spend.
 Repo code is also untrusted (a repo could contain comments that try to steer the LLM). It goes inside its own nonce-delimited block and gets the same rules as T1.
 
 ### T7 — SSRF via user-supplied URLs
-Slack webhook URLs must match `https://hooks.slack.com/`. The v2 staging-replay URL will need allowlisting and must resolve to public IPs only. Design this before building v2.
+Slack webhook URLs must match `https://hooks.slack.com/services/…` (`SLACK_WEBHOOK_RE`), checked when saved and again before every POST; the POST refuses redirects and times out after 10 s.
+
+Slack (M6): the webhook URL is a credential. It is write-only in the API, never in a job payload (the worker reads it from the DB), never logged, and never in an error (`SlackError` carries a fixed kind and the status code). The only untrusted text in a message is the route pattern, which gets Slack's escaping (`&` `<` `>`) so it can't form `<!channel>`, `<@user>` or `<url|link>`; no LLM text is sent. Link unfurling is off. The URL is stored in plain text (not KMS-encrypted like the Cloudflare token): a possible follow-up.
+
+The v2 staging-replay URL will need allowlisting and must resolve to public IPs only. Design this before building v2.
 
 ### T8: GitHub Issues as an output channel (M6)
 WAFGap writes into users' repositories, and the text it writes is built from untrusted input.

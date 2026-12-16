@@ -241,7 +241,7 @@ test('M6: after a poll, the sweep queues notify for exposed findings without an 
   assert.equal(s.queue.jobs.filter((j) => j.type === 'notify_finding').length, 0, 'looked at today: not again');
 });
 
-test('M6: issues off → analysis queues no notify; GitHub not configured → notify_finding is skipped', async () => {
+test('M6: issues off → analysis queues no notify; GitHub not configured → notify_finding skips the issue', async () => {
   const s = await setup();
   await db.updateTable('projects').set({ github_issues_enabled: false }).where('id', '=', s.projectId).execute();
   await s.run({ type: 'poll_project', projectId: s.projectId });
