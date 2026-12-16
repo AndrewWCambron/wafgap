@@ -53,11 +53,11 @@ The project domain is `wafgap.com`, with DNS on Cloudflare.
 - [ ] **[M3]** In `.env`: `CLERK_JWT_KEY` = the **PEM public key** (Clerk → API keys → Show JWT public key → PEM; one line with `\n` is fine), `CLERK_ISSUER` = the Frontend API URL (`https://….clerk.accounts.dev`), `CLERK_AUTHORIZED_PARTIES=http://localhost:3000`. Then `pnpm --filter @wafgap/backend dev:api` serves the API on `http://127.0.0.1:4000`
 - [ ] **[M4]** Web app keys: sign the Clerk CLI in (`pnpm dlx clerk@latest auth login`), then from `apps/web` the keys go to `apps/web/.env.local` (`pnpm dlx clerk@latest env pull` restores them). Add `API_URL=http://127.0.0.1:4000` and `GITHUB_APP_SLUG=<your app slug>` to the same file (see `apps/web/.env.example`). Run `pnpm --filter @wafgap/web dev` (port 3000) with `dev:api` running
 - [ ] **[M3]** In `.env`: `DEV_TOKEN_KEY` = the output of `openssl rand -base64 32` (encrypts Cloudflare tokens locally; refused when `NODE_ENV=production`). If your `.env` has an old `KMS_KEY_ID=` line, rename it to `KMS_KEY_ARN=` (leave it empty locally)
-- [ ] Add `https://app.wafgap.com` **[M5]** and `http://localhost:3000` to allowed origins
+- [ ] Nothing to allow per domain in Clerk for the web app: Clerk's `allowed_origins` (Backend API only, no dashboard page) is for browser extensions, Electron and Capacitor. The origin check that matters is ours: the API only accepts sessions whose `azp` is in `CLERK_AUTHORIZED_PARTIES` (`clerk.authorizedParties` in `infra/deploy.config.json` when deployed)
 
 ## 4. GitHub App **[M3]**
 Create it at GitHub → Settings → Developer settings → GitHub Apps → New.
-- [ ] Name: `wafgap-dev` (create a separate prod app later)
+- [ ] Name: `wafgap-dev` (the production app `wafgap` is §8a)
 - [ ] Homepage URL: `https://app.wafgap.com`
 - [ ] **Callback URL**: `http://localhost:3000/github/callback` (the web app page, M4; add the prod URL later). Leave **Request user authorization (OAuth) during installation** OFF and "Expire user authorization tokens" ON
 - [ ] **Setup URL**: `http://localhost:3000/github/setup`; tick **Redirect on update**. The page ignores the `installation_id` GitHub adds (spoofable) and starts GitHub sign-in (DECISIONS #34)
@@ -124,14 +124,44 @@ You run these; Claude never runs `cdk deploy` (infra/CLAUDE.md).
 - [ ] **During the first deploy** (with `apiDomain` set) it waits on the ACM certificate: in the ACM console, open the pending certificate and add its CNAME record in Cloudflare as **DNS only (grey cloud)**. The deploy continues once ACM sees it (a few minutes)
 - [ ] After the deploy: add `api.wafgap.com` in Cloudflare as a **proxied** CNAME to the `ApiDomainTarget` output, so the API sits behind Cloudflare (the execute-api URL is disabled, so this is the only way in). SSL/TLS mode **Full (strict)**
 - [ ] Confirm the SNS subscription email AWS sends (DLQ alarm). The budget emails need no confirmation
-- [ ] Set the secret's value (the `SecretArn` output). ONE secret, a JSON object with exactly these keys (DECISIONS #41): `DATABASE_URL` (Supabase **transaction pooler** URL), `GITHUB_APP_PRIVATE_KEY` (one line with `\n`), `GITHUB_APP_WEBHOOK_SECRET`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_STATE_SECRET`, `LLM_API_KEY`. Any other key makes the Lambdas refuse to start. Set it in the console (Secrets Manager → the secret → Retrieve/Edit secret value → Plaintext), never in a file in the repo. The Lambdas read it at start-up: after changing it, redeploy or wait for new instances
+- [ ] Set the secret's value (the `SecretArn` output). ONE secret, a JSON object with exactly these keys (DECISIONS #41): `DATABASE_URL` (Supabase **transaction pooler** URL), `GITHUB_APP_PRIVATE_KEY` (one line with `\n`), `GITHUB_APP_WEBHOOK_SECRET`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_STATE_SECRET`, `LLM_API_KEY`. Any other key makes the Lambdas refuse to start. Set it in the console (Secrets Manager → the secret → Retrieve/Edit secret value → Plaintext), never in a file in the repo. The Lambdas read it at start-up (see Operations in §8)
 - [ ] Apply the migrations to the cloud Supabase project yourself (Claude never runs `db push`)
 
-## 8. Vercel **[M5]**
-- [ ] Import the repo, set the root directory to `apps/web`
-- [ ] Project → Settings → Domains → add `app.wafgap.com`. In Cloudflare, add the record Vercel shows (a `CNAME` for a subdomain) as **DNS only (grey cloud)**. Vercel's docs say a Cloudflare-proxied record stops Vercel from verifying the domain and issuing its certificate. If you ever proxy it, follow Vercel's reverse-proxy requirements and never use Cloudflare's **Flexible** SSL mode (redirect loops)
-- [ ] Add `https://app.wafgap.com` to Clerk's allowed origins (§3)
-- [ ] Env vars: `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `NEXT_PUBLIC_API_URL=https://api.wafgap.com`
+## 8. Production GitHub App and Vercel **[M5]**
+The deployed stack and the dashboard on `app.wafgap.com` need their own GitHub App: an app has one webhook URL and one setup URL, and `wafgap-dev`'s point at your machine. Users see the app's name when they install it.
+
+**8a. GitHub App `wafgap`.** Create it like §4, with these differences:
+- [ ] Name: `wafgap`. Homepage URL: `https://app.wafgap.com`
+- [ ] **Callback URL**: `https://app.wafgap.com/github/callback`. OAuth during installation OFF, "Expire user authorization tokens" ON
+- [ ] **Setup URL**: `https://app.wafgap.com/github/setup`, **Redirect on update** ticked
+- [ ] **Webhook URL**: `https://api.wafgap.com/github/webhook`, a **new** secret (`openssl rand -hex 32`), content type JSON
+- [ ] Same permissions (Contents read, Metadata read, Issues read/write) and events (Installation, Installation repositories)
+- [ ] Generate a private key and a client secret
+- [ ] Update the AWS secret (§7, Secrets Manager → Edit → Plaintext): `GITHUB_APP_PRIVATE_KEY` (one line, `\n`), `GITHUB_APP_WEBHOOK_SECRET`, `GITHUB_APP_CLIENT_SECRET` from this app. `GITHUB_STATE_SECRET` can stay. Delete the downloaded .pem afterwards
+- [ ] Put this app's **Client ID** in `infra/deploy.config.json` (`github.appClientId`) and run `AWS_PROFILE=me pnpm --filter infra exec cdk deploy`: the deploy changes the Lambdas' configuration, so new instances start and read the new secret
+
+**8b. Vercel.**
+- [ ] **Add New → Project →** import the repo. **Root Directory: `apps/web`** (keep "Include files outside the root directory" on: the app imports `packages/shared`). Vercel detects Next.js and pnpm. Settings → Build → **Node.js 24.x**
+- [ ] Environment variables (Production):
+  - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`: the same as `apps/web/.env.local` for now (the Clerk development instance works on a deployed domain, up to 100 users; launch needs a production instance, M7)
+  - `API_URL=https://api.wafgap.com`. **Server-only, never `NEXT_PUBLIC_`**: the browser never calls the API (DECISIONS #36)
+  - `GITHUB_APP_SLUG=wafgap` (the production app's slug)
+  - Mark `CLERK_SECRET_KEY` **Sensitive**
+- [ ] Deploy. Then Settings → Domains → add `app.wafgap.com`. In Cloudflare add the record Vercel shows (a `CNAME` to Vercel) as **DNS only (grey cloud)**: a proxied record stops Vercel from verifying the domain and issuing its certificate. If you ever proxy it, follow Vercel's reverse-proxy requirements and never use Cloudflare's **Flexible** SSL mode (redirect loops)
+- [ ] Nothing to add in Clerk (see §3). The API only accepts sessions whose `azp` is `https://app.wafgap.com` (`clerk.authorizedParties` in `deploy.config.json`), so signing in on `wafgap.vercel.app` works in the browser but the API rejects it. Optionally redirect `wafgap.vercel.app` to `app.wafgap.com` (Settings → Domains → edit → Redirect to Another Domain)
+
+**8c. Smoke test.**
+- [ ] `curl -i https://api.wafgap.com/health` → `200 {"ok":true}` with a `cf-ray` header (the request went through Cloudflare)
+- [ ] Sign in at `https://app.wafgap.com`, create a project with a real Cloudflare token, connect GitHub (installs `wafgap`, then GitHub sign-in), pick the repo
+- [ ] GitHub → the app's settings → **Advanced → Recent Deliveries**: the `installation` delivery shows **200**. That proves the webhook HMAC works through API Gateway and Cloudflare (a wrong secret or a mangled body gives 401)
+- [ ] Within 15 minutes the project's page shows a finished scan; the worker's logs (CloudWatch → `Wafgap-WorkerLogs…`) show `poll_project`
+- [ ] Confirm the **AWS Notification - Subscription Confirmation** email (DLQ alarm). Billing → Budgets → `wafgap-monthly` shows the $20 limit with alerts at 80% actual and 100% forecast
+
+**Operations.**
+- Logs: CloudWatch → Log groups → `Wafgap-ApiLogs…` / `Wafgap-WorkerLogs…` (14 days)
+- Changing the secret: the Lambdas read it once per instance start. `cdk deploy` with a change, or any configuration change, starts new instances; an unchanged deploy does not. Otherwise instances are replaced within hours
+- A DLQ alarm email: read the worker logs for the failing job, fix it, then redrive the DLQ (SQS console → the DLQ → **Start DLQ redrive**)
+- The Lambda concurrency limit of a new account is 10: raise it in Service Quotas (Lambda → Concurrent executions, ask for 1000) before real traffic
 
 ## 9. Environment variables
 Copy `.env.example` → `.env` (git-ignored) and fill it in as you complete the steps above.
