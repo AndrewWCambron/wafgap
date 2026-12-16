@@ -15,13 +15,14 @@ export interface FindingForAnalysis {
   analysisNote: string | null;
   analyzedFileSha: string | null;
   githubIssueNumber: number | null;
+  slackNotifiedAt: Date | null;
 }
 
-const COLUMNS = ['id', 'route_pattern', 'method', 'attack_class', 'event_count', 'verdict', 'analysis_note', 'analyzed_file_sha', 'github_issue_number'] as const;
+const COLUMNS = ['id', 'route_pattern', 'method', 'attack_class', 'event_count', 'verdict', 'analysis_note', 'analyzed_file_sha', 'github_issue_number', 'slack_notified_at'] as const;
 
 function toFinding(r: {
   id: string; route_pattern: string; method: string; attack_class: string; event_count: number;
-  verdict: string | null; analysis_note: string | null; analyzed_file_sha: string | null; github_issue_number: number | null;
+  verdict: string | null; analysis_note: string | null; analyzed_file_sha: string | null; github_issue_number: number | null; slack_notified_at: Date | null;
 }): FindingForAnalysis {
   return {
     id: r.id,
@@ -33,6 +34,7 @@ function toFinding(r: {
     analysisNote: r.analysis_note,
     analyzedFileSha: r.analyzed_file_sha,
     githubIssueNumber: r.github_issue_number,
+    slackNotifiedAt: r.slack_notified_at,
   };
 }
 

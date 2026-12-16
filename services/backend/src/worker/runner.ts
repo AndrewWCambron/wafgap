@@ -16,8 +16,9 @@ import { prune, tick } from '../jobs/maintenance.js';
 import { analysisRoom, planAnalyses, type AnalysisLimits } from '../jobs/planAnalyses.js';
 import { pollProject } from '../jobs/pollProject.js';
 import type { Job, JobQueue } from '../jobs/queue.js';
-import { findingsNeedingIssue } from '../db/notify.js';
+import { findingsToNotify } from '../db/notify.js';
 import { notifyFinding, type IssueGitHub } from '../jobs/notifyFinding.js';
+import { createSlackPoster, type SlackPoster } from '../notify/slack.js';
 
 export type Log = (message: string, meta?: Record<string, unknown>) => void;
 
@@ -36,6 +37,8 @@ export interface WorkerDeps {
   github: IssueGitHub | null;
   /** Dashboard origin for links in issues. */
   appUrl: string | null;
+  /** M6: Slack webhook sender. Default: a real POST (createSlackPoster). */
+  postSlack?: SlackPoster;
   maxFindings: number;
   limits: AnalysisLimits;
   log: Log;
@@ -99,19 +102,19 @@ export function createJobRunner(deps: WorkerDeps): (job: Job) => Promise<void> {
       );
       if (queued) log('analyses queued', { projectId: job.projectId, queued, leftovers: leftovers.length });
     }
-    // Sweep: likely_exposed findings still without an issue (lost enqueue, issues just turned on,
-    // analyzed before M6). At most once a day per finding (db/notify.ts).
-    if (deps.github) {
-      const project = await getProjectForJob(db, job.projectId);
-      if (project?.githubIssuesEnabled) {
-        for (const findingId of await findingsNeedingIssue(db, job.projectId, now())) {
-          await queue.enqueue({ type: 'notify_finding', projectId: job.projectId, findingId });
-        }
+    // Sweep: likely_exposed findings still without an issue or a Slack post (lost enqueue, a
+    // channel just turned on, analyzed before M6). At most once a day per finding (db/notify.ts).
+    const project = await getProjectForJob(db, job.projectId);
+    if (project) {
+      const channels = { issues: deps.github !== null && project.githubIssuesEnabled, slack: project.slackWebhookUrl !== null };
+      for (const findingId of await findingsToNotify(db, job.projectId, now(), channels)) {
+        await queue.enqueue({ type: 'notify_finding', projectId: job.projectId, findingId });
       }
     }
     if (result.dependencyFindingsTouched > 0 && deps.repo) await queue.enqueue({ type: 'check_dependencies', projectId: job.projectId });
   }
 
+  const postSlack = deps.postSlack ?? createSlackPoster();
   return async (job) => {
     switch (job.type) {
       case 'tick': {
@@ -136,12 +139,9 @@ export function createJobRunner(deps: WorkerDeps): (job: Job) => Promise<void> {
         return;
       }
       case 'notify_finding': {
-        if (!deps.github) {
-          log('notify_finding skipped: GitHub is not configured', { findingId: job.findingId });
-          return;
-        }
-        const outcome = await notifyFinding(job, { db, github: deps.github, now, appUrl: deps.appUrl });
-        log('notify_finding', { projectId: job.projectId, findingId: job.findingId, outcome });
+        const r = await notifyFinding(job, { db, github: deps.github, postSlack, now, appUrl: deps.appUrl });
+        // Never the webhook URL: outcomes and Slack's status code only.
+        log('notify_finding', { projectId: job.projectId, findingId: job.findingId, ...r });
         return;
       }
       case 'check_dependencies': {

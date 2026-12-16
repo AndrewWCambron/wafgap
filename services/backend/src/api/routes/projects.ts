@@ -107,8 +107,10 @@ export function projectRoutes(app: FastifyInstance, deps: { db: Database; writes
     const { status } = parse(UpdateFindingBodySchema, req.body);
     const row = await setFindingStatus(db, project.id, childId(fid), status);
     if (!row) throw new NotFoundError('finding not found');
-    // The issue follows the triage (close, or reopen). Only the worker talks to GitHub.
-    if (deps.writes && project.githubIssuesEnabled && (row.github_issue_number !== null || (status === 'open' && row.verdict === 'likely_exposed'))) {
+    // The issue follows the triage (close, or reopen) and Slack re-arms. Only the worker calls out.
+    const channelOn = project.githubIssuesEnabled || project.slackWebhookUrl !== null;
+      const hasState = row.github_issue_number !== null || row.slack_notified_at !== null;
+      if (deps.writes && channelOn && (hasState || (status === 'open' && row.verdict === 'likely_exposed'))) {
       await deps.writes.queue.enqueue({ type: 'notify_finding', projectId: project.id, findingId: row.id });
     }
     return findingDto(row);

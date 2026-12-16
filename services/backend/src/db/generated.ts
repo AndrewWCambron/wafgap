@@ -90,6 +90,7 @@ export interface Findings {
   prompt_version: string | null;
   reasoning: string | null;
   route_pattern: string;
+  slack_notified_at: Timestamp | null;
   status: Generated<string>;
   suggested_fix: string | null;
   updated_at: Generated<Timestamp>;

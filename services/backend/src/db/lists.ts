@@ -56,7 +56,7 @@ export async function listEvents(db: Database, projectId: string, a: PageArgs & 
 const FINDING_COLUMNS = [
   'id', 'route_pattern', 'method', 'attack_class', 'verdict', 'confidence', 'reasoning', 'suggested_fix', 'code_refs',
   'injection_suspected', 'analysis_note', 'analyzed_commit_sha', 'analyzed_at', 'model', 'prompt_version',
-  'event_count', 'first_seen', 'last_seen', 'status', 'github_issue_number',
+  'event_count', 'first_seen', 'last_seen', 'status', 'github_issue_number', 'slack_notified_at',
 ] as const;
 
 export interface FindingFilters {

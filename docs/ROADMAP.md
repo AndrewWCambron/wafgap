@@ -60,7 +60,7 @@ See ARCHITECTURE → Finding types.
 
 ## M6 — Notifications
 - [x] One GitHub Issue per `likely_exposed` finding, deduped with a hidden marker; update it on re-analysis; close it when the status is `fixed` (also false positive / ignored, and when re-analysis says not exposed; private repos only, DECISIONS #44)
-- [ ] Optional Slack webhook
+- [x] Optional Slack webhook: one message per exposure, re-armed when triaged or handled (DECISIONS #45)
 - [ ] Weekly digest
 
 ## M7 — Polish for launch
