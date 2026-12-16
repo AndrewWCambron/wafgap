@@ -201,6 +201,7 @@ Cursor-based on `(occurred_at DESC, id DESC)` for events, `(last_seen DESC, id D
 ```
 GET    /health
 GET    /me
+DELETE /me                               delete the caller's account: cascades to every project, token, event, finding (M7)
 POST   /projects                         { name, githubRepo, hostnames, provider: 'cloudflare', cloudflare: { zoneId, apiToken } }
 GET    /projects
 GET    /projects/:id
