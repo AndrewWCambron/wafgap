@@ -10,6 +10,7 @@ import {
   InstallationRepositoryListSchema,
   LinkInstallationsBodySchema,
   LinkInstallationsResponseSchema,
+  type LinkSkipReason,
 } from '@wafgap/shared';
 import type { Database } from '../../db/client.js';
 import {
@@ -63,12 +64,13 @@ export function githubRoutes(app: FastifyInstance, deps: { db: Database; github:
       upstream(err);
     }
     const linked: LinkedInstallation[] = [];
-    const skipped: Array<{ installationId: number; accountLogin: string; reason: 'organization_not_supported' | 'other_account' | 'linked_to_another_user' }> = [];
+    const skipped: Array<{ installationId: number; accountLogin: string; reason: LinkSkipReason }> = [];
     for (const i of result.installations) {
       const base = { installationId: i.id, accountLogin: i.accountLogin };
-      if (i.accountType !== 'User') skipped.push({ ...base, reason: 'organization_not_supported' });
-      // Numeric account id, not login: logins can be renamed and reused.
-      else if (i.accountId !== result.githubUser.id) skipped.push({ ...base, reason: 'other_account' });
+      // Organizations: only an active admin (DECISIONS #51). Personal accounts: only the account
+      // itself, by numeric id (logins can be renamed and reused).
+      if (i.accountType === 'Organization' && !i.orgAdmin) skipped.push({ ...base, reason: 'not_org_admin' });
+      else if (i.accountType === 'User' && i.accountId !== result.githubUser.id) skipped.push({ ...base, reason: 'other_account' });
       else {
         const li = { installationId: i.id, accountLogin: i.accountLogin, accountType: i.accountType, suspendedAt: i.suspendedAt };
         try {

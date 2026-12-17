@@ -7,7 +7,7 @@ import { parseCallbackParams } from "@/lib/github";
 import { ErrorNote, Loading } from "../../components";
 
 const REASONS = {
-  organization_not_supported: "Organization installations aren't supported yet.",
+  not_org_admin: "Only an owner of this organization can link it. Ask an owner to link it from their WAFGap account.",
   other_account: "This installation belongs to a different GitHub account.",
   linked_to_another_user: "This installation is already linked to another WAFGap account.",
 } as const;
