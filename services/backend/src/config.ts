@@ -166,8 +166,17 @@ export function loadApiConfig(env: Record<string, string | undefined> = process.
 const WorkerConfigSchema = ConfigSchema.extend({
   GITHUB_APP_CLIENT_ID: GitHubAppConfigSchema.shape.GITHUB_APP_CLIENT_ID.optional(),
   GITHUB_APP_PRIVATE_KEY: GitHubAppConfigSchema.shape.GITHUB_APP_PRIVATE_KEY.optional(),
-  /** Secret. The worker's LLM key (Anthropic). */
+  /** Secret. The worker's LLM key (Anthropic). Not needed with Workload Identity Federation (below). */
   LLM_API_KEY: z.string().min(1).optional(),
+  /**
+   * Keyless LLM access (DECISIONS #50): Anthropic Workload Identity Federation IDs from the Claude
+   * Console. Identifiers, not secrets. With the rule and organization set, the worker logs in with an
+   * AWS-signed token for its own role instead of LLM_API_KEY.
+   */
+  ANTHROPIC_FEDERATION_RULE_ID: z.string().regex(/^fdrl_[A-Za-z0-9]{8,64}$/, 'must be a federation rule ID (fdrl_...)').optional(),
+  ANTHROPIC_ORGANIZATION_ID: z.uuid().optional(),
+  ANTHROPIC_SERVICE_ACCOUNT_ID: z.string().regex(/^svac_[A-Za-z0-9]{8,64}$/, 'must be a service account ID (svac_...)').optional(),
+  ANTHROPIC_WORKSPACE_ID: z.string().regex(/^wrkspc_[A-Za-z0-9]{8,64}$/, 'must be a workspace ID (wrkspc_...)').optional(),
   /** M7 email digest. Secret: reads each user's primary email from Clerk at send time. */
   CLERK_SECRET_KEY: z.string().regex(/^sk_(test|live)_\S{10,}$/, 'must be a Clerk secret key').optional(),
   /** M7 email digest: the SES configuration set and the From address (a verified identity). */
@@ -179,9 +188,15 @@ const WorkerConfigSchema = ConfigSchema.extend({
     .refine((v) => URL.canParse(v) && new URL(v).origin === v && new URL(v).protocol === 'https:', 'must be an https origin')
     .optional(),
 }).superRefine((c, ctx) => {
+  if (!c.ANTHROPIC_FEDERATION_RULE_ID !== !c.ANTHROPIC_ORGANIZATION_ID) {
+    ctx.addIssue({ code: 'custom', path: ['ANTHROPIC_FEDERATION_RULE_ID'], message: 'set ANTHROPIC_FEDERATION_RULE_ID and ANTHROPIC_ORGANIZATION_ID together' });
+  }
   if (c.NODE_ENV !== 'production') return;
-  for (const k of ['QUEUE_URL', 'KMS_KEY_ARN', 'GITHUB_APP_CLIENT_ID', 'GITHUB_APP_PRIVATE_KEY', 'LLM_API_KEY'] as const) {
+  for (const k of ['QUEUE_URL', 'KMS_KEY_ARN', 'GITHUB_APP_CLIENT_ID', 'GITHUB_APP_PRIVATE_KEY'] as const) {
     if (!c[k]) ctx.addIssue({ code: 'custom', path: [k], message: 'required in production' });
+  }
+  if (!c.LLM_API_KEY && !c.ANTHROPIC_FEDERATION_RULE_ID) {
+    ctx.addIssue({ code: 'custom', path: ['LLM_API_KEY'], message: 'required in production unless ANTHROPIC_FEDERATION_RULE_ID is set' });
   }
 });
 export type WorkerConfig = z.infer<typeof WorkerConfigSchema>;

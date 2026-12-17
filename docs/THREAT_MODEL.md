@@ -43,6 +43,7 @@ An attacker floods a customer's zone to inflate our LLM spend.
 - A logger redaction list covers: `authorization`, `apiToken` (it arrives nested, as `cloudflare.apiToken`), `credential*` (ciphertext; not secret, but never useful in logs), `*secret*`, `*key*`, `cookie`.
 - Errors returned to clients carry no stack traces or upstream responses.
 - Cloudflare error bodies are logged, but request headers are not.
+- No stored LLM key (M7, DECISIONS #50): the worker gets a short-lived Anthropic token by proving its AWS role (Workload Identity Federation). The rule matches only the exact `wafgap-worker` role ARN and one workspace; the IAM policy lets that role mint AWS tokens only for the Anthropic audience, valid at most 300 s. The API Lambda can't get one.
 
 ### T5 — Webhook spoofing
 - GitHub webhooks are verified with HMAC SHA-256 (`X-Hub-Signature-256`) using a constant-time comparison.

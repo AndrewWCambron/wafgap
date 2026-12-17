@@ -34,6 +34,20 @@ export const DeployConfigSchema = z.strictObject({
    * Omit to leave the email digest off. DNS records are added by hand in Cloudflare (outputs).
    */
   emailDomain: z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/).optional(),
+  /**
+   * Keyless LLM access (DECISIONS #50): Anthropic Workload Identity Federation IDs from the Claude
+   * Console (identifiers, not secrets). The rule must match the worker role
+   * arn:aws:iam::<account>:role/wafgap-worker and the audience https://api.anthropic.com.
+   * Omit to keep using LLM_API_KEY from the secret.
+   */
+  anthropicFederation: z
+    .strictObject({
+      ruleId: z.string().regex(/^fdrl_[A-Za-z0-9]{8,64}$/),
+      organizationId: z.uuid(),
+      serviceAccountId: z.string().regex(/^svac_[A-Za-z0-9]{8,64}$/).optional(),
+      workspaceId: z.string().regex(/^wrkspc_[A-Za-z0-9]{8,64}$/).optional(),
+    })
+    .optional(),
   maxAnalysesPerProjectPerDay: z.number().int().nonnegative().default(20),
   maxAnalysesGlobalPerDay: z.number().int().nonnegative().default(500),
 });

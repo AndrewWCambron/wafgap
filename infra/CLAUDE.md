@@ -10,18 +10,19 @@ Resources:
 - **EventBridge Scheduler:** every 15 minutes → SQS message `{ "type": "tick" }`; daily → `{ "type": "prune" }`; Mondays 14:00 UTC → `{ "type": "digest" }` (M6).
 - **SES (M7, when `emailDomain` is set):** a domain identity (Easy DKIM, MAIL FROM `mail.<domain>`) and a configuration set suppressing bounces and complaints. The worker may call `ses:SendEmail` on those two only. DNS records go in Cloudflare by hand (stack outputs). Billed per email, no fixed cost.
 - **KMS key** (symmetric) for Cloudflare token envelope encryption. Only the two Lambda roles may use it.
-- **Secrets Manager:** `DATABASE_URL`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET`, `CLERK_SECRET_KEY` (email digest), `EMAIL_UNSUBSCRIBE_SECRET`, `LLM_API_KEY`. Values are set by hand, never in CDK code. Lambdas read them once at init and cache them in module scope.
+- **Secrets Manager:** `DATABASE_URL`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET`, `CLERK_SECRET_KEY` (email digest), `EMAIL_UNSUBSCRIBE_SECRET`, `LLM_API_KEY` (not needed with keyless access). Values are set by hand, never in CDK code. Lambdas read them once at init and cache them in module scope.
+- **Keyless LLM (M7, when `anthropicFederation` is set):** the worker role has the fixed name `wafgap-worker` (Anthropic's federation rule matches its ARN) and may call `sts:GetWebIdentityToken` on `*` only with audience `https://api.anthropic.com` and at most 300 s. That action has no resource type: it is the only allowed `*` resource, and the infra test names it (DECISIONS #50).
 - **CloudWatch log groups** with 14-day retention (the default is forever, which slowly costs money).
 - **AWS Budgets** alarm at $20/month (email at 80% actual, 100% forecast), for the whole account (a tag filter needs the cost allocation tag activated first).
 - **SNS topic** with an email subscription for the DLQ alarm (confirm the email AWS sends).
 
-Region: **us-east-1**, from `region` in the deploy config, never from the AWS profile (DECISIONS #43). The org SCP denies regions other than us-east-1/us-east-2 (us-west-2 is limited). Account Lambda concurrency limit: 10.
+Region: **us-east-1**, from `region` in the deploy config, never from the AWS profile (DECISIONS #43). The org SCP denies regions other than us-east-1/us-east-2 (us-west-2 is limited). Account Lambda concurrency limit: 10 (increase to 1000 requested 2026-12-17).
 
 Layout: `bin/app.ts` (entry; reads `deploy.config.json`, git-ignored, or `WAFGAP_DEPLOY_CONFIG`), `lib/config.ts` (zod schema for the non-secret deploy settings), `lib/stack.ts`, `test/stack.test.ts` (assertions on the template plus a real esbuild bundle). `esbuild` is a root dev dependency: CDK runs `pnpm exec esbuild` from the repo root. `@aws-sdk/*` is left out of the bundles (the Lambda runtime provides it).
 - Synth without real values: `WAFGAP_DEPLOY_CONFIG=deploy.config.example.json pnpm --filter infra exec cdk synth --quiet`. Never name a construct `Default` or `Resource`: CDK drops those ids from logical IDs, so they can collide.
 
 Rules:
-- Least-privilege IAM: grant exact actions on exact resources. No `*` actions.
+- Least-privilege IAM: grant exact actions on exact resources. No `*` actions. No `*` resources except `sts:GetWebIdentityToken` (no resource type; conditioned).
 - Tag every resource `project=wafgap`.
 - **Never run `cdk deploy` or `cdk destroy`**: the human runs these. You may run `cdk synth` and `cdk diff`.
 - Before adding any resource with an hourly or always-on charge (NAT Gateway, ALB, ECS/Fargate, RDS Proxy, provisioned concurrency, interface VPC endpoints), state its approximate monthly cost and ask.

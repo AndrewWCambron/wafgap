@@ -16,5 +16,11 @@
   },
   "maxAnalysesPerProjectPerDay": 20,
   "maxAnalysesGlobalPerDay": 500,
-  "emailDomain": "wafgap.com"
+  "emailDomain": "wafgap.com",
+  "anthropicFederation": {
+    "ruleId": "fdrl_01ExampleRuleId00000",
+    "organizationId": "00000000-0000-0000-0000-000000000000",
+    "serviceAccountId": "svac_01ExampleAccount0000",
+    "workspaceId": "wrkspc_01ExampleWorkspace00"
+  }
 }
