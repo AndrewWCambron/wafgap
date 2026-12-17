@@ -29,6 +29,8 @@ import type { DeployConfig } from './config.js';
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const BACKEND = `${REPO_ROOT}services/backend/src`;
 
+/** The worker's IAM role name; the Anthropic federation rule matches its ARN. */
+export const WORKER_ROLE_NAME = 'wafgap-worker';
 /** The worker's concurrency cap: parallel jobs, DB connections and LLM spend rate (CLAUDE.md). */
 export const WORKER_MAX_CONCURRENCY = 5;
 export const WORKER_TIMEOUT = Duration.minutes(5);
@@ -53,7 +55,7 @@ export class WafgapStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
     const secret = new secrets.Secret(this, 'AppSecret', {
-      description: 'WAFGap: JSON object with DATABASE_URL, GITHUB_APP_PRIVATE_KEY, GITHUB_APP_WEBHOOK_SECRET, GITHUB_APP_CLIENT_SECRET, GITHUB_STATE_SECRET, LLM_API_KEY (DECISIONS #41). Set by hand.',
+      description: 'WAFGap: JSON object with DATABASE_URL, GITHUB_APP_PRIVATE_KEY, GITHUB_APP_WEBHOOK_SECRET, GITHUB_APP_CLIENT_SECRET, GITHUB_STATE_SECRET, CLERK_SECRET_KEY, EMAIL_UNSUBSCRIBE_SECRET, LLM_API_KEY (not needed when keyless) (DECISIONS #41, #50). Set by hand.',
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
@@ -73,7 +75,7 @@ export class WafgapStack extends Stack {
     });
 
     // --- functions ----------------------------------------------------------------------------
-    const fn = (id: string, entry: string, opts: { memorySize: number; timeout: Duration; environment: Record<string, string> }) => {
+    const fn = (id: string, entry: string, opts: { memorySize: number; timeout: Duration; environment: Record<string, string>; role?: iam.IRole }) => {
       const logGroup = new logs.LogGroup(this, `${id}Logs`, { retention: logs.RetentionDays.TWO_WEEKS, removalPolicy: RemovalPolicy.DESTROY });
       const common = {
         runtime: lambda.Runtime.NODEJS_24_X,
@@ -81,6 +83,7 @@ export class WafgapStack extends Stack {
         memorySize: opts.memorySize,
         timeout: opts.timeout,
         logGroup,
+        role: opts.role,
         environment: { NODE_ENV: 'production', NODE_OPTIONS: '--enable-source-maps', ...opts.environment },
       };
       if (props.skipBundling) {
@@ -126,13 +129,29 @@ export class WafgapStack extends Stack {
         LOG_LEVEL: 'info',
       },
     });
+    // A fixed name: Anthropic's federation rule matches this exact role ARN (DECISIONS #50).
+    const workerRole = new iam.Role(this, 'WorkerRole', {
+      roleName: WORKER_ROLE_NAME,
+      assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
+      managedPolicies: [iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicExecutionRole')],
+    });
+    const fed = config.anthropicFederation;
     const worker = fn('Worker', `${BACKEND}/worker/lambda.ts`, {
       memorySize: 1024,
       timeout: WORKER_TIMEOUT,
+      role: workerRole,
       environment: {
         ...shared,
         APP_URL: config.appUrl ?? config.clerk.authorizedParties[0]!,
         ...(config.llmModel ? { LLM_MODEL: config.llmModel } : {}),
+        ...(fed
+          ? {
+              ANTHROPIC_FEDERATION_RULE_ID: fed.ruleId,
+              ANTHROPIC_ORGANIZATION_ID: fed.organizationId,
+              ...(fed.serviceAccountId ? { ANTHROPIC_SERVICE_ACCOUNT_ID: fed.serviceAccountId } : {}),
+              ...(fed.workspaceId ? { ANTHROPIC_WORKSPACE_ID: fed.workspaceId } : {}),
+            }
+          : {}),
       },
     });
 
@@ -146,6 +165,22 @@ export class WafgapStack extends Stack {
     const purpose = { StringEquals: { 'kms:EncryptionContext:purpose': 'waf-credential' } };
     api.addToRolePolicy(new iam.PolicyStatement({ actions: ['kms:Encrypt'], resources: [key.keyArn], conditions: purpose }));
     worker.addToRolePolicy(new iam.PolicyStatement({ actions: ['kms:Decrypt'], resources: [key.keyArn], conditions: purpose }));
+
+    if (fed) {
+      // Keyless LLM access (DECISIONS #50). GetWebIdentityToken has no resource type, so the
+      // resource is "*" (the only one in the stack); the conditions pin the audience and lifetime.
+      worker.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ['sts:GetWebIdentityToken'],
+          resources: ['*'],
+          conditions: {
+            'ForAllValues:StringEquals': { 'sts:IdentityTokenAudience': 'https://api.anthropic.com' },
+            Null: { 'sts:IdentityTokenAudience': 'false' },
+            NumericLessThanEquals: { 'sts:DurationSeconds': 300 },
+          },
+        }),
+      );
+    }
 
     worker.addEventSource(
       new SqsEventSource(queue, { batchSize: 5, reportBatchItemFailures: true, maxConcurrency: WORKER_MAX_CONCURRENCY }),

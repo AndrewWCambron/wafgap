@@ -3,6 +3,7 @@
  * Nothing here runs per request or per job.
  */
 import { SQSClient } from '@aws-sdk/client-sqs';
+import { STSClient } from '@aws-sdk/client-sts';
 import { createCloudflareClient } from '@wafgap/cloudflare';
 import { createOsvClient } from '@wafgap/osv';
 import type { AppDeps } from './api/app.js';
@@ -17,7 +18,7 @@ import { createGitHubClient } from './github/client.js';
 import { createGitHubOAuth } from './github/oauth.js';
 import { createRepoReader } from './github/repo.js';
 import { sqsJobQueue } from './jobs/sqsQueue.js';
-import { createLlm } from './llm/anthropic.js';
+import { createLlm, stsIdentityToken } from './llm/anthropic.js';
 import type { WorkerDeps } from './worker/runner.js';
 
 const createCfClient = (token: string) => createCloudflareClient({ token });
@@ -63,12 +64,38 @@ export function buildWorkerDeps(env: Record<string, string | undefined>): Worker
     github,
     appUrl: c.APP_URL ?? null,
     email: emailDeps(c),
-    llm: c.LLM_API_KEY ? createLlm({ apiKey: c.LLM_API_KEY, model: c.LLM_MODEL }) : null,
+    llm: llmDeps(c),
     osv: createOsvClient(),
     maxFindings: c.MAX_FINDINGS_PER_PROJECT,
     limits: { perProjectPerDay: c.MAX_ANALYSES_PER_PROJECT_PER_DAY, globalPerDay: c.MAX_ANALYSES_GLOBAL_PER_DAY },
     log: jsonLog,
   };
+}
+
+/**
+ * Keyless first (DECISIONS #50): with the federation IDs set, the worker proves its AWS role to
+ * Anthropic and LLM_API_KEY is ignored. The init log says which one is in use (no IDs or keys in it).
+ */
+function llmDeps(c: WorkerConfig): WorkerDeps['llm'] {
+  if (c.ANTHROPIC_FEDERATION_RULE_ID && c.ANTHROPIC_ORGANIZATION_ID) {
+    jsonLog('llm auth: workload identity federation', {});
+    return createLlm({
+      model: c.LLM_MODEL,
+      federation: {
+        ruleId: c.ANTHROPIC_FEDERATION_RULE_ID,
+        organizationId: c.ANTHROPIC_ORGANIZATION_ID,
+        serviceAccountId: c.ANTHROPIC_SERVICE_ACCOUNT_ID,
+        workspaceId: c.ANTHROPIC_WORKSPACE_ID,
+        // GetWebIdentityToken is regional-only; the Lambda's AWS_REGION gives the regional endpoint.
+        identityToken: stsIdentityToken(new STSClient({})),
+      },
+    });
+  }
+  if (c.LLM_API_KEY) {
+    jsonLog('llm auth: api key', {});
+    return createLlm({ apiKey: c.LLM_API_KEY, model: c.LLM_MODEL });
+  }
+  return null;
 }
 
 /** The email digest needs all of these; without any one it is off (logged once at init). */

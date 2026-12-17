@@ -84,6 +84,7 @@ test('SECURITY: least privilege: no wildcard actions or resources; KMS encrypt f
     for (const a of [s.Action].flat()) assert.ok(!String(a).includes('*'), `wildcard action ${a}`);
     for (const r of [s.Resource].flat()) assert.notEqual(r, '*', `wildcard resource for ${s.Action}`);
   }
+  assert.ok(!statements.some((s) => [s.Action].flat().includes('sts:GetWebIdentityToken')), 'no STS token permission without anthropicFederation');
   const kmsStatements = statements.filter((s) => [s.Action].flat().some((a: string) => a.startsWith('kms:')));
   const actions = kmsStatements.map((s) => [s.Action].flat().join(',')).sort();
   assert.deepEqual(actions, ['kms:Decrypt', 'kms:Encrypt']);
@@ -163,4 +164,34 @@ test('email digest off without emailDomain: no SES resources or permissions', ()
   t.resourceCountIs('AWS::SES::EmailIdentity', 0);
   t.resourceCountIs('AWS::SES::ConfigurationSet', 0);
   assert.ok(!JSON.stringify(t.toJSON()).includes('ses:SendEmail'));
+});
+
+test('SECURITY: keyless LLM: the worker role has a fixed name; STS tokens only for the Anthropic audience, at most 300 s', () => {
+  const fed = synth(DeployConfigSchema.parse({ ...CONFIG, anthropicFederation: { ruleId: 'fdrl_01TESTTESTTEST', organizationId: '00000000-0000-4000-8000-000000000000', serviceAccountId: 'svac_01TESTTESTTEST', workspaceId: 'wrkspc_01TESTTESTTEST' } }));
+  const roles = Object.values(fed.findResources('AWS::IAM::Role')) as Array<{ Properties: Record<string, any> }>;
+  assert.ok(roles.some((r) => r.Properties.RoleName === 'wafgap-worker'), 'worker role named wafgap-worker');
+  const statements = (Object.values(fed.findResources('AWS::IAM::Policy')) as Array<{ Properties: Record<string, any> }>).flatMap((p) => p.Properties.PolicyDocument.Statement as Array<Record<string, any>>);
+  for (const s of statements) {
+    for (const a of [s.Action].flat()) assert.ok(!String(a).includes('*'), `wildcard action ${a}`);
+    // The one allowed "*": GetWebIdentityToken has no resource type. Its conditions must pin it.
+    if ([s.Resource].flat().includes('*')) assert.deepEqual(s.Action, 'sts:GetWebIdentityToken', `wildcard resource for ${s.Action}`);
+  }
+  const sts = statements.filter((s) => [s.Action].flat().some((a: string) => a.startsWith('sts:')));
+  assert.equal(sts.length, 1);
+  assert.deepEqual(sts[0]!.Condition, {
+    'ForAllValues:StringEquals': { 'sts:IdentityTokenAudience': 'https://api.anthropic.com' },
+    Null: { 'sts:IdentityTokenAudience': 'false' },
+    NumericLessThanEquals: { 'sts:DurationSeconds': 300 },
+  });
+  const fns = Object.values(fed.findResources('AWS::Lambda::Function')) as Array<{ Properties: Record<string, any> }>;
+  const worker = fns.find((f) => f.Properties.Timeout === 300)!.Properties.Environment.Variables;
+  const api = fns.find((f) => f.Properties.Timeout === 15)!.Properties.Environment.Variables;
+  assert.equal(worker.ANTHROPIC_FEDERATION_RULE_ID, 'fdrl_01TESTTESTTEST');
+  assert.equal(worker.ANTHROPIC_ORGANIZATION_ID, '00000000-0000-4000-8000-000000000000');
+  assert.equal(worker.ANTHROPIC_SERVICE_ACCOUNT_ID, 'svac_01TESTTESTTEST');
+  assert.equal(worker.ANTHROPIC_WORKSPACE_ID, 'wrkspc_01TESTTESTTEST');
+  assert.equal(api.ANTHROPIC_FEDERATION_RULE_ID, undefined, 'only the worker calls the LLM');
+  // Only the worker role may get the STS permission: it is attached to the worker's policy.
+  const stsPolicy = Object.values(fed.findResources('AWS::IAM::Policy')).find((p: any) => p.Properties.PolicyDocument.Statement.some((s: any) => s.Action === 'sts:GetWebIdentityToken')) as any;
+  assert.deepEqual(stsPolicy.Properties.Roles, [{ Ref: Object.keys(fed.findResources('AWS::IAM::Role', { Properties: { RoleName: 'wafgap-worker' } }))[0] }]);
 });
