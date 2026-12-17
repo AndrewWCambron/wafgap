@@ -73,8 +73,8 @@ See ARCHITECTURE → Finding types.
 
 Launch tasks:
 - [ ] Clerk production instance (custom domain, production keys in Vercel and Secrets Manager)
-- [ ] GitHub App `wafgap`: switch installation to "Any account" (needs org-admin linking first: DECISIONS #51; then flip the setting)
-- [ ] Raise the account's Lambda concurrent executions quota (10 → 1000; Service Quotas, free)
+- [x] GitHub App `wafgap`: switch installation to "Any account" (org installations link for org admins only, DECISIONS #51; switched 2026-12-17)
+- [ ] Raise the account's Lambda concurrent executions quota (10 → 1000; Service Quotas, free). Requested 2026-12-17; AWS raised it to 400 the same day, case still open for 1000
 - [x] Keyless LLM access: Anthropic Workload Identity Federation from the worker's AWS role, then delete the `wafgap-prod-worker` API key (DECISIONS #50; verified in production 2026-12-17, key deleted)
 
 ## Later (v2+)
