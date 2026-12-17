@@ -29,6 +29,11 @@ export const DeployConfigSchema = z.strictObject({
   /** Dashboard origin for links in GitHub Issues. Default: the first Clerk authorized party. */
   appUrl: Origin.optional(),
   llmModel: z.string().min(1).optional(),
+  /**
+   * M7 email digest: the sending domain (an SES identity with Easy DKIM, MAIL FROM mail.<domain>).
+   * Omit to leave the email digest off. DNS records are added by hand in Cloudflare (outputs).
+   */
+  emailDomain: z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/).optional(),
   maxAnalysesPerProjectPerDay: z.number().int().nonnegative().default(20),
   maxAnalysesGlobalPerDay: z.number().int().nonnegative().default(500),
 });

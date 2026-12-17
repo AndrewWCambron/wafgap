@@ -68,6 +68,13 @@ WAFGap writes into users' repositories, and the text it writes is built from unt
 - **Weekly digest.** Same rules: private repos only, our bot + a marker at the start of the body, routes only inside one code block, issue references (`#n`) only from our own DB. Numbers come from the DB (deterministic); no LLM text. One comment per project per week, at most.
 - **Volume.** Issues follow analyses (capped per project per day) and triage. Bodies are updated only when the text changed, and comments are posted only on state changes.
 
+### T9: Email as an output channel (M7)
+WAFGap emails a weekly digest to each user's sign-in address.
+- **Address handling.** The address is read from Clerk at send time and passed to SES only. It is never stored in our database and never logged (outcomes only; SES error messages are dropped, only their names kept).
+- **Content.** Numbers, enum labels and dates from our DB, plus two user-controlled strings: project names and route patterns. Both are flattened (control, bidi and zero-width characters removed, one line, length capped) and HTML-escaped; they never become links or headers. No attack data, code or LLM text. Every link is built from our own origin and validated ids.
+- **Unsubscribe links.** `POST /email/unsubscribe` is public and authorized only by an HMAC-SHA256 token of the user id (`EMAIL_UNSUBSCRIBE_SECRET`, purpose-bound, constant-time compare). A token can turn off the digest of the user it was issued for, and do nothing else. GET never unsubscribes (mail scanners follow links). No expiry, so old emails keep working.
+- **Sending.** The worker can call `ses:SendEmail` on our identity and configuration set only. Bounced and complained addresses are suppressed. At most one email per user per week (advisory lock + the week recorded in the same transaction).
+
 ## Out of scope for v1
 - SOC 2 and similar audits. We still write `PRIVACY.md` before onboarding real users.
 - Self-hosted deployments.

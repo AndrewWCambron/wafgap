@@ -63,6 +63,7 @@ const writes = cipher && { cipher, createCfClient, queue };
 if (cipher) {
   runJob = createJobRunner({
     db,
+    email: null, // the email digest needs SES: AWS only
     now: () => new Date(),
     queue,
     createCfClient,
@@ -89,6 +90,7 @@ const app = buildApp({
   logger: loggerOptions(config.LOG_LEVEL),
   limits: usageLimits(config),
   githubWebhookSecret: config.GITHUB_APP_WEBHOOK_SECRET,
+  emailUnsubscribeSecret: config.EMAIL_UNSUBSCRIBE_SECRET,
   github,
   writes,
 });

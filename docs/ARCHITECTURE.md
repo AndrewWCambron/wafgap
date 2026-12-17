@@ -56,7 +56,7 @@ v1 is **static analysis only** (the LLM reads code). v2 adds **dynamic replay** 
 |---|---|---|
 | `apps/web` | Vercel | Dashboard, onboarding (connect Cloudflare + install GitHub App), findings list. **Never touches the database or secrets directly.** Calls the API **only from the Next.js server** (server components, route handlers, server actions) with the Clerk session token; the browser never calls the API, so the API needs no CORS (DECISIONS #36). Strict CSP with a per-request nonce (Clerk's middleware). |
 | `services/backend` (api) | AWS Lambda + API Gateway HTTP API at `api.wafgap.com` | REST API (Fastify via `@fastify/aws-lambda`). Verifies Clerk JWTs, enforces project ownership, encrypts tokens via KMS, enqueues scans. |
-| `services/backend` (worker) | AWS Lambda, SQS-triggered | Processes SQS jobs: `tick`, `poll_project`, `analyze_finding`, `notify_finding`, `check_dependencies`, `prune`, `digest`, `digest_project`. The SQS event source's max concurrency (5) bounds DB connections and LLM spend rate. |
+| `services/backend` (worker) | AWS Lambda, SQS-triggered | Processes SQS jobs: `tick`, `poll_project`, `analyze_finding`, `notify_finding`, `check_dependencies`, `prune`, `digest`, `digest_project`, `digest_email`. The SQS event source's max concurrency (5) bounds DB connections and LLM spend rate. |
 | `packages/cloudflare` | library | GraphQL queries, pagination, response schemas. |
 | `packages/analyzer` | library | Attack classification, route matching, sanitization, LLM prompt building, verdict validation. Pure functions where possible. |
 | `packages/shared` | library | Zod schemas and types shared by web and backend (API contracts, verdict schema). |
@@ -171,7 +171,9 @@ prune (daily)
 
 digest (Mondays 14:00 UTC, from EventBridge)                     (M6, DECISIONS #46)
   Enqueue digest_project(project, weekStart) for each project with GitHub issues on and an
-  installation that isn't suspended. weekStart = the Monday of the week that just ended.
+  installation that isn't suspended, and digest_email(user, weekStart) for each user with the
+  email on and at least one project (when email is configured). weekStart = the Monday of the
+  week that just ended.
 
 digest_project(project_id, week_start)
   Under a per-project advisory lock. Dropped if delivered after the next Monday; nothing if the
@@ -182,6 +184,13 @@ digest_project(project_id, week_start)
   create "WAFGap weekly digest". Then comment the week's numbers: blocked requests, new
   findings by verdict, open + likely_exposed (top 10 by blocked count, routes in a code
   block), totals by status, analyses run, failed polls. GitHub emails the comment to watchers.
+
+digest_email(user_id, week_start)                                 (M7, DECISIONS #49)
+  Under a per-user advisory lock. Dropped if stale; nothing if users.email_digest_last_week is
+  this week or the email is off. Stats per project (same as digest_project); every project
+  quiet → nothing sent. Address from Clerk (primary, verified), never stored. One SES email
+  (text + HTML, List-Unsubscribe one-click headers), then the week is recorded in the same
+  transaction: a failed send rolls back and SQS retries; a permanent SES refusal is recorded.
 ```
 
 ## Key design rules
@@ -202,6 +211,9 @@ Cursor-based on `(occurred_at DESC, id DESC)` for events, `(last_seen DESC, id D
 GET    /health
 GET    /me
 DELETE /me                               delete the caller's account: cascades to every project, token, event, finding (M7)
+GET    /me/settings                      { emailDigest } (M7)
+PATCH  /me/settings                      { emailDigest: boolean }
+POST   /email/unsubscribe?u&t            public; one-click unsubscribe, authorized by the link's HMAC token only (T9)
 POST   /projects                         { name, githubRepo, hostnames, provider: 'cloudflare', cloudflare: { zoneId, apiToken } }
 GET    /projects
 GET    /projects/:id

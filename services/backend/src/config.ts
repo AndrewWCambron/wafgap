@@ -43,6 +43,11 @@ const ConfigSchema = z.object({
     .optional(),
   /** M5: the jobs queue. Required in production (API: manual scans; worker: follow-up jobs). */
   QUEUE_URL: z.string().refine((v) => URL.canParse(v) && new URL(v).protocol === 'https:', 'must be an https URL').optional(),
+  /**
+   * M7 email digest. Secret: HMAC key for one-click unsubscribe links (`openssl rand -base64 32`).
+   * The API verifies them, the worker signs them. Without it the email digest is off.
+   */
+  EMAIL_UNSUBSCRIBE_SECRET: z.string().min(32, 'must be at least 32 characters').optional(),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
@@ -163,6 +168,16 @@ const WorkerConfigSchema = ConfigSchema.extend({
   GITHUB_APP_PRIVATE_KEY: GitHubAppConfigSchema.shape.GITHUB_APP_PRIVATE_KEY.optional(),
   /** Secret. The worker's LLM key (Anthropic). */
   LLM_API_KEY: z.string().min(1).optional(),
+  /** M7 email digest. Secret: reads each user's primary email from Clerk at send time. */
+  CLERK_SECRET_KEY: z.string().regex(/^sk_(test|live)_\S{10,}$/, 'must be a Clerk secret key').optional(),
+  /** M7 email digest: the SES configuration set and the From address (a verified identity). */
+  SES_CONFIGURATION_SET: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+  EMAIL_FROM: z.string().regex(/^[A-Za-z0-9 ]{1,40} <[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}>$/, 'must look like: WAFGap <digest@wafgap.com>').default('WAFGap <digest@wafgap.com>'),
+  /** M7 email digest: the public API origin, for one-click unsubscribe (https://api.wafgap.com). */
+  API_URL: z
+    .string()
+    .refine((v) => URL.canParse(v) && new URL(v).origin === v && new URL(v).protocol === 'https:', 'must be an https origin')
+    .optional(),
 }).superRefine((c, ctx) => {
   if (c.NODE_ENV !== 'production') return;
   for (const k of ['QUEUE_URL', 'KMS_KEY_ARN', 'GITHUB_APP_CLIENT_ID', 'GITHUB_APP_PRIVATE_KEY', 'LLM_API_KEY'] as const) {

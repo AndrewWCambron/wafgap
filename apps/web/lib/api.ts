@@ -9,18 +9,21 @@ import { env } from "./env";
  * token. Every response is parsed with its @wafgap/shared schema. No retries: writes must not
  * repeat, and pages can be reloaded.
  */
-async function call<T extends z.ZodType>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, schema: T | null, body?: unknown): Promise<z.infer<T>> {
+async function call<T extends z.ZodType>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, schema: T | null, body?: unknown, opts: { session: boolean } = { session: true }): Promise<z.infer<T>> {
   if (!path.startsWith("/") || path.startsWith("//")) throw new Error("api path must be absolute");
-  const { getToken } = await auth();
-  const token = await getToken();
-  if (!token) throw new ApiError(401, "unauthorized", "Not signed in.");
+  let token: string | null = null;
+  if (opts.session) {
+    const { getToken } = await auth();
+    token = await getToken();
+    if (!token) throw new ApiError(401, "unauthorized", "Not signed in.");
+  }
 
   let res: Response;
   try {
     res = await fetch(new URL(path, env().API_URL), {
       method,
       headers: {
-        authorization: `Bearer ${token}`,
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
         accept: "application/json",
         ...(body !== undefined ? { "content-type": "application/json" } : {}),
       },
@@ -47,4 +50,6 @@ export const api = {
   post: <T extends z.ZodType>(path: string, body: unknown, schema: T) => call("POST", path, schema, body),
   patch: <T extends z.ZodType>(path: string, body: unknown, schema: T) => call("PATCH", path, schema, body),
   delete: (path: string) => call("DELETE", path, null),
+  /** Without a session: only for public routes authorized by their own token (POST /email/unsubscribe). */
+  publicPost: <T extends z.ZodType>(path: string, schema: T) => call("POST", path, schema, undefined, { session: false }),
 };

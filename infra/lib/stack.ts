@@ -19,6 +19,7 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as schedulerTargets from 'aws-cdk-lib/aws-scheduler-targets';
 import * as secrets from 'aws-cdk-lib/aws-secretsmanager';
+import * as ses from 'aws-cdk-lib/aws-ses';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import * as subs from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
@@ -190,6 +191,38 @@ export class WafgapStack extends Stack {
       ...(domain ? { domainMapping: { domainName: domain } } : {}),
     });
 
+    // --- email digest (M7) --------------------------------------------------------------------
+    // No fixed cost: SES bills per email. DNS records are added in Cloudflare by hand (outputs);
+    // without them the identity stays unverified and SES refuses to send (the job records it).
+    let email: { identity: ses.EmailIdentity; mailFrom: string } | undefined;
+    if (config.emailDomain) {
+      const configurationSet = new ses.ConfigurationSet(this, 'EmailConfig', {
+        // Stop sending to addresses that bounced or complained, whatever the account setting.
+        suppressionReasons: ses.SuppressionReasons.BOUNCES_AND_COMPLAINTS,
+      });
+      const mailFrom = `mail.${config.emailDomain}`;
+      const identity = new ses.EmailIdentity(this, 'EmailIdentity', {
+        identity: ses.Identity.domain(config.emailDomain),
+        mailFromDomain: mailFrom,
+        configurationSet,
+      });
+      email = { identity, mailFrom };
+      worker.addEnvironment('SES_CONFIGURATION_SET', configurationSet.configurationSetName);
+      worker.addEnvironment('EMAIL_FROM', `WAFGap <digest@${config.emailDomain}>`);
+      // One-click unsubscribe links point at the public API (behind Cloudflare when a domain is set).
+      worker.addEnvironment('API_URL', domain ? `https://${config.apiDomain}` : httpApi.apiEndpoint);
+      // Exactly one action, on this identity and configuration set only.
+      worker.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ['ses:SendEmail'],
+          resources: [
+            identity.emailIdentityArn,
+            this.formatArn({ service: 'ses', resource: 'configuration-set', resourceName: configurationSet.configurationSetName }),
+          ],
+        }),
+      );
+    }
+
     // --- alarms and budget ----------------------------------------------------------------------
     const alerts = new sns.Topic(this, 'Alerts', { displayName: 'WAFGap alerts', enforceSSL: true });
     alerts.addSubscription(new subs.EmailSubscription(config.alertEmail));
@@ -221,6 +254,13 @@ export class WafgapStack extends Stack {
     // --- outputs --------------------------------------------------------------------------------
     new CfnOutput(this, 'SecretArn', { value: secret.secretArn, description: 'Set its JSON value in the console (SETUP §7)' });
     new CfnOutput(this, 'QueueUrl', { value: queue.queueUrl });
+    if (email) {
+      email.identity.dkimRecords.forEach((r, i) => {
+        new CfnOutput(this, `EmailDkim${i + 1}`, { value: `${r.name} CNAME ${r.value}`, description: 'Cloudflare DNS: add as CNAME, DNS only (not proxied)' });
+      });
+      new CfnOutput(this, 'EmailMailFromMx', { value: `${email.mailFrom} MX 10 feedback-smtp.${this.region}.amazonses.com`, description: 'Cloudflare DNS: MX record' });
+      new CfnOutput(this, 'EmailMailFromSpf', { value: `${email.mailFrom} TXT "v=spf1 include:amazonses.com ~all"`, description: 'Cloudflare DNS: TXT record' });
+    }
     if (domain) {
       new CfnOutput(this, 'ApiDomainTarget', { value: domain.regionalDomainName, description: `Cloudflare CNAME target for ${config.apiDomain} (proxied)` });
     } else {

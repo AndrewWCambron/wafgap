@@ -19,6 +19,7 @@ import type { Job, JobQueue } from '../jobs/queue.js';
 import { findingsToNotify } from '../db/notify.js';
 import { notifyFinding, type IssueGitHub } from '../jobs/notifyFinding.js';
 import { digestProject, queueDigests } from '../jobs/digest.js';
+import { digestEmailJob, type EmailDigestDeps } from '../jobs/emailDigest.js';
 import { createSlackPoster, type SlackPoster } from '../notify/slack.js';
 
 export type Log = (message: string, meta?: Record<string, unknown>) => void;
@@ -40,6 +41,8 @@ export interface WorkerDeps {
   appUrl: string | null;
   /** M6: Slack webhook sender. Default: a real POST (createSlackPoster). */
   postSlack?: SlackPoster;
+  /** M7: the email digest. null: not configured (secrets, SES or URLs missing); no emails. */
+  email: Omit<EmailDigestDeps, 'db' | 'now'> | null;
   maxFindings: number;
   limits: AnalysisLimits;
   log: Log;
@@ -146,8 +149,18 @@ export function createJobRunner(deps: WorkerDeps): (job: Job) => Promise<void> {
         return;
       }
       case 'digest': {
-        const n = deps.github ? await queueDigests({ db, queue, now }) : 0;
-        log('digest', { queued: n });
+        const n = await queueDigests({ db, queue, now, issues: deps.github !== null, email: deps.email !== null });
+        log('digest', { queued: n.projects, emails: n.emails });
+        return;
+      }
+      case 'digest_email': {
+        if (!deps.email) {
+          log('digest_email: email is not configured', { userId: job.userId });
+          return;
+        }
+        // Outcome only: never the address.
+        const r = await digestEmailJob(job, { db, now, ...deps.email });
+        log('digest_email', { userId: job.userId, weekStart: job.weekStart, ...r });
         return;
       }
       case 'digest_project': {

@@ -303,7 +303,8 @@ test('fan-out: one digest_project per project with issues on and an active insta
   assert.ok(!ids.includes(off.projectId) && !ids.includes(suspended.projectId));
 
   const jobs: Job[] = [];
-  await queueDigests({ db, queue: { async enqueue(j) { jobs.push(j); } }, now: () => NOW });
+  await queueDigests({ db, queue: { async enqueue(j) { jobs.push(j); } }, now: () => NOW, issues: true, email: false });
+  assert.ok(!jobs.some((j) => j.type === 'digest_email'), 'no email jobs while email is off');
   assert.deepEqual(jobs.find((j) => j.type === 'digest_project' && j.projectId === on.projectId), { type: 'digest_project', projectId: on.projectId, weekStart: WEEK });
   assert.ok(!jobs.some((j) => j.type === 'digest_project' && j.projectId === off.projectId));
 });
