@@ -75,7 +75,7 @@ Launch tasks:
 - [ ] Clerk production instance (custom domain, production keys in Vercel and Secrets Manager)
 - [ ] GitHub App `wafgap`: switch installation to "Any account"
 - [ ] Raise the account's Lambda concurrent executions quota (10 → 1000; Service Quotas, free)
-- [ ] Keyless LLM access: Anthropic Workload Identity Federation from the worker's AWS role, then delete the `wafgap-prod-worker` API key (expires ~2027-03-15)
+- [x] Keyless LLM access: Anthropic Workload Identity Federation from the worker's AWS role, then delete the `wafgap-prod-worker` API key (DECISIONS #50; verified in production 2026-12-17, key deleted)
 
 ## Later (v2+)
 - Dynamic replay against a user-provided staging URL (needs SSRF protections first, see THREAT_MODEL T7)
