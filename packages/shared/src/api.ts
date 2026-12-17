@@ -245,7 +245,8 @@ export const GitHubInstallationSchema = z.object({
   suspended: z.boolean(),
 });
 
-export const LINK_SKIP_REASONS = ['organization_not_supported', 'other_account', 'linked_to_another_user'] as const;
+export const LINK_SKIP_REASONS = ['not_org_admin', 'other_account', 'linked_to_another_user'] as const;
+export type LinkSkipReason = (typeof LINK_SKIP_REASONS)[number];
 
 export const LinkInstallationsResponseSchema = z.object({
   linked: z.array(GitHubInstallationSchema),

@@ -68,6 +68,7 @@ Create it at GitHub → Settings → Developer settings → GitHub Apps → New.
   - Contents: **Read-only**
   - Metadata: **Read-only** (mandatory)
   - Issues: **Read and write**
+- [ ] Organization permissions: Members: **Read-only** (to check that whoever links an organization's installation is an admin of it; DECISIONS #51)
 - [ ] Subscribe to events: **Installation**, **Installation repositories**
 - [ ] "Where can this app be installed?": Any account (or only yours while developing)
 - [ ] Generate a private key (.pem) → store it as `GITHUB_APP_PRIVATE_KEY` (newline-escaped). **Never commit the .pem.**
@@ -136,7 +137,7 @@ The deployed stack and the dashboard on `app.wafgap.com` need their own GitHub A
 - [ ] **Callback URL**: `https://app.wafgap.com/github/callback`. OAuth during installation OFF, "Expire user authorization tokens" ON
 - [ ] **Setup URL**: `https://app.wafgap.com/github/setup`, **Redirect on update** ticked
 - [ ] **Webhook URL**: `https://api.wafgap.com/github/webhook`, a **new** secret (`openssl rand -hex 32`), content type JSON
-- [ ] Same permissions (Contents read, Metadata read, Issues read/write) and events (Installation, Installation repositories)
+- [ ] Same permissions (Contents read, Metadata read, Issues read/write, organization Members read) and events (Installation, Installation repositories)
 - [ ] Generate a private key and a client secret
 - [ ] Update the AWS secret (§7, Secrets Manager → Edit → Plaintext): `GITHUB_APP_PRIVATE_KEY` (one line, `\n`), `GITHUB_APP_WEBHOOK_SECRET`, `GITHUB_APP_CLIENT_SECRET` from this app. `GITHUB_STATE_SECRET` can stay. Delete the downloaded .pem afterwards
 - [ ] Put this app's **Client ID** in `infra/deploy.config.json` (`github.appClientId`) and run `AWS_PROFILE=me pnpm --filter infra exec cdk deploy`: the deploy changes the Lambdas' configuration, so new instances start and read the new secret

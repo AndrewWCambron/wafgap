@@ -5,7 +5,7 @@ import { GitHubInstallationListSchema, InstallationRepositoryListSchema, LinkIns
 import { loggerOptions } from '../src/api/app.js';
 import { createDb } from '../src/db/client.js';
 import { createGitHubClient } from '../src/github/client.js';
-import { createGitHubOAuth, STATE_TTL_MS } from '../src/github/oauth.js';
+import { createGitHubOAuth, MAX_ORG_CHECKS, STATE_TTL_MS } from '../src/github/oauth.js';
 import { loadApiConfig } from '../src/config.js';
 import { seedUser, testApp, type SeededUser } from './helpers/api.js';
 
@@ -27,7 +27,9 @@ const REDIRECT = 'http://localhost:3000/github/callback';
 interface Inst { id: number; account: { id: number; login: string; type: 'User' | 'Organization' }; suspended_at?: string | null }
 
 /** Fake github.com + api.github.com. */
-function fakeGitHub(opts: { ghUserId: number; installations: Inst[]; tokenResponse?: unknown; userStatus?: number }) {
+/** Org membership responses by org login: a status code, or the membership body (200). Default 404. */
+type Membership = number | { state: string; role: string; organization: { id: number } };
+function fakeGitHub(opts: { ghUserId: number; installations: Inst[]; tokenResponse?: unknown; userStatus?: number; memberships?: Record<string, Membership> }) {
   const calls: Array<{ url: string; body?: string; auth?: string }> = [];
   const fetchFn = (async (input: string | URL, init?: RequestInit) => {
     const u = new URL(String(input));
@@ -39,6 +41,11 @@ function fakeGitHub(opts: { ghUserId: number; installations: Inst[]; tokenRespon
       const page = Number(u.searchParams.get('page'));
       const slice = opts.installations.slice((page - 1) * 100, page * 100);
       return Response.json({ total_count: opts.installations.length, installations: slice });
+    }
+    const m = /^\/user\/memberships\/orgs\/([^/]+)$/.exec(u.pathname);
+    if (m) {
+      const r = opts.memberships?.[decodeURIComponent(m[1]!)] ?? 404;
+      return typeof r === 'number' ? new Response(`{"message":"${USER_TOKEN}"}`, { status: r }) : Response.json(r);
     }
     if (/^\/app\/installations\/\d+\/access_tokens$/.test(u.pathname)) return Response.json({ token: INST_TOKEN, expires_at: new Date(Date.now() + 3600_000).toISOString() }, { status: 201 });
     if (u.pathname === '/installation/repositories') {
@@ -104,7 +111,7 @@ test('links only the user\'s own account installations; sends the PKCE verifier;
   assert.equal(res.statusCode, 200, res.body);
   const body = LinkInstallationsResponseSchema.parse(res.json());
   assert.deepEqual(body.linked.map((i) => [i.installationId, i.suspended]), [[own, false], [suspended, true]]);
-  assert.deepEqual(body.skipped.map((s) => [s.installationId, s.reason]), [[org, 'organization_not_supported'], [other, 'other_account']]);
+  assert.deepEqual(body.skipped.map((s) => [s.installationId, s.reason]), [[org, 'not_org_admin'], [other, 'other_account']]);
 
   const exchange = new URLSearchParams(gh.calls.find((c) => c.url === '/login/oauth/access_token')!.body);
   assert.equal(exchange.get('code'), CODE);
@@ -181,7 +188,7 @@ test('an installation linked to another WAFGap user is not taken over', async ()
 
 test('installations paginate up to the cap', async () => {
   const alice = await seedUser(db, users);
-  const installations: Inst[] = Array.from({ length: 250 }, () => ({ id: newId(), account: { id: 9, login: 'acme', type: 'Organization' as const } }));
+  const installations: Inst[] = Array.from({ length: 250 }, () => ({ id: newId(), account: { id: 9, login: 'bob', type: 'User' as const } }));
   const gh = fakeGitHub({ ghUserId: 1, installations });
   const { app } = setup(gh);
   const { state } = await startLink(app, alice);
@@ -189,6 +196,77 @@ test('installations paginate up to the cap', async () => {
   assert.equal(body.skipped.length, 250);
   assert.equal(body.truncated, false);
   assert.equal(gh.calls.filter((c) => c.url.startsWith('/user/installations')).length, 3);
+});
+
+test('SECURITY: an organization installation links only for an active admin of that exact org', async () => {
+  const alice = await seedUser(db, users);
+  const ids = { admin: newId(), member: newId(), pending: newId(), billing: newId(), notMember: newId(), sso: newId(), renamed: newId() };
+  const org = (id: number, accountId: number, login: string): Inst => ({ id, account: { id: accountId, login, type: 'Organization' } });
+  const gh = fakeGitHub({
+    ghUserId: 501,
+    installations: [
+      org(ids.admin, 900, 'acme'),
+      org(ids.member, 901, 'beta'),
+      org(ids.pending, 902, 'gamma'),
+      org(ids.billing, 903, 'delta'),
+      org(ids.notMember, 904, 'epsilon'),
+      org(ids.sso, 905, 'saml-co'),
+      org(ids.renamed, 906, 'old-name'), // the login now belongs to another org (id 999)
+    ],
+    memberships: {
+      acme: { state: 'active', role: 'admin', organization: { id: 900 } },
+      beta: { state: 'active', role: 'member', organization: { id: 901 } },
+      gamma: { state: 'pending', role: 'admin', organization: { id: 902 } },
+      delta: { state: 'active', role: 'billing_manager', organization: { id: 903 } },
+      // epsilon: 404 (not a member)
+      'saml-co': 403,
+      'old-name': { state: 'active', role: 'admin', organization: { id: 999 } },
+    },
+  });
+  const { app, logs } = setup(gh);
+  const { state } = await startLink(app, alice);
+  const res = await link(app, alice, { code: CODE, state });
+  assert.equal(res.statusCode, 200, res.body);
+  const body = LinkInstallationsResponseSchema.parse(res.json());
+  assert.deepEqual(body.linked.map((i) => [i.installationId, i.accountLogin, i.accountType]), [[ids.admin, 'acme', 'Organization']]);
+  assert.deepEqual(
+    body.skipped.map((s) => [s.installationId, s.reason]),
+    [ids.member, ids.pending, ids.billing, ids.notMember, ids.sso, ids.renamed].map((id) => [id, 'not_org_admin']),
+  );
+  // Every membership check used the user token, once per org.
+  const checks = gh.calls.filter((c) => c.url.startsWith('/user/memberships/orgs/'));
+  assert.equal(checks.length, 7);
+  for (const c of checks) assert.equal(c.auth, `Bearer ${USER_TOKEN}`);
+  const row = await db.selectFrom('github_installations').select(['user_id', 'account_type']).where('installation_id', '=', ids.admin).executeTakeFirstOrThrow();
+  assert.deepEqual(row, { user_id: alice.userId, account_type: 'Organization' });
+  const everything = res.body + logs.join('\n');
+  assert.ok(!everything.includes(USER_TOKEN), 'user token leaked');
+});
+
+test('organization installations: a second admin can\'t take over; at most MAX_ORG_CHECKS checks; GitHub errors are a fixed 502', async () => {
+  const alice = await seedUser(db, users);
+  const bob = await seedUser(db, users);
+  const id = newId();
+  const acme = { ghUserId: 0, installations: [{ id, account: { id: 900, login: 'acme', type: 'Organization' as const } }], memberships: { acme: { state: 'active', role: 'admin', organization: { id: 900 } } } };
+  const a = setup(fakeGitHub({ ...acme, ghUserId: 501 }));
+  assert.equal(LinkInstallationsResponseSchema.parse((await link(a.app, alice, { code: CODE, state: (await startLink(a.app, alice)).state })).json()).linked.length, 1);
+  const b = setup(fakeGitHub({ ...acme, ghUserId: 502 }));
+  const bBody = LinkInstallationsResponseSchema.parse((await link(b.app, bob, { code: CODE, state: (await startLink(b.app, bob)).state })).json());
+  assert.deepEqual(bBody.skipped.map((s) => s.reason), ['linked_to_another_user']);
+  assert.equal((await db.selectFrom('github_installations').select('user_id').where('installation_id', '=', id).executeTakeFirstOrThrow()).user_id, alice.userId);
+
+  const many: Inst[] = Array.from({ length: MAX_ORG_CHECKS + 5 }, (_, n) => ({ id: newId(), account: { id: 2000 + n, login: `org${n}`, type: 'Organization' as const } }));
+  const capped = fakeGitHub({ ghUserId: 501, installations: many });
+  const c = setup(capped);
+  const cBody = LinkInstallationsResponseSchema.parse((await link(c.app, alice, { code: CODE, state: (await startLink(c.app, alice)).state })).json());
+  assert.equal(capped.calls.filter((x) => x.url.startsWith('/user/memberships/orgs/')).length, MAX_ORG_CHECKS);
+  assert.equal(cBody.skipped.length, MAX_ORG_CHECKS + 5);
+  assert.equal(cBody.truncated, true);
+
+  const failing = setup(fakeGitHub({ ...acme, ghUserId: 501, memberships: { acme: 500 } }));
+  const r = await link(failing.app, alice, { code: CODE, state: (await startLink(failing.app, alice)).state });
+  assert.equal(r.statusCode, 502);
+  assert.ok(!r.body.includes(USER_TOKEN) && !failing.logs.join('').includes(USER_TOKEN));
 });
 
 test('SECURITY: repo listing is scoped to the user\'s installations; token is metadata-only', async () => {

@@ -1,6 +1,7 @@
 /**
- * Linking an installation to a user (DECISIONS #33/#34). GitHub's web sign-in flow with a signed,
- * user-bound `state` and PKCE; the user token proves which installations the GitHub user owns.
+ * Linking an installation to a user (DECISIONS #33/#34/#51). GitHub's web sign-in flow with a signed,
+ * user-bound `state` and PKCE; the user token proves which installations the GitHub user owns, and
+ * for an organization's installation, whether the user is an active admin of that organization.
  * The user token is used for one request and never stored, logged or returned.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -11,6 +12,8 @@ import { GITHUB_API, GITHUB_API_VERSION, GitHubApiError } from './client.js';
 export const GITHUB_OAUTH = 'https://github.com';
 export const STATE_TTL_MS = 10 * 60 * 1000;
 const MAX_INSTALLATION_PAGES = 5;
+/** Membership checks per link request (one GitHub call each, inside the API's 15 s timeout). */
+export const MAX_ORG_CHECKS = 25;
 const TIMEOUT_MS = 15_000;
 
 export class InvalidStateError extends Error {
@@ -41,6 +44,11 @@ export interface UserInstallation {
   accountLogin: string;
   accountType: 'User' | 'Organization';
   suspendedAt: Date | null;
+  /**
+   * Organizations only: the signed-in GitHub user is an active admin of this organization (checked
+   * by numeric org id). Always false for personal accounts, which are matched by account id instead.
+   */
+  orgAdmin: boolean;
 }
 
 const StatePayloadSchema = z.strictObject({
@@ -53,6 +61,12 @@ const TokenResponseSchema = z.union([
   z.object({ error: z.string().max(100) }),
 ]);
 const UserSchema = z.object({ id: z.number().int().positive(), login: z.string().min(1).max(100) });
+/** GET /user/memberships/orgs/{org} (needs the app's Members: read organization permission). */
+const MembershipSchema = z.object({
+  state: z.string().max(20),
+  role: z.string().max(40),
+  organization: z.object({ id: z.number().int().positive() }),
+});
 const InstallationsSchema = z.object({
   total_count: z.number().int().nonnegative(),
   installations: z.array(
@@ -128,6 +142,24 @@ export function createGitHubOAuth(o: GitHubOAuthOptions) {
     'user-agent': 'wafgap',
   });
 
+  /**
+   * Only an active admin of the organization may link its installation: /user/installations also
+   * lists org installations that any member can see (DECISIONS #34/#51). The numeric org id must
+   * match the installation's account, because logins can be renamed and reused. 404 (not a member)
+   * and 403 (e.g. SAML SSO not authorized for this token) mean "not an admin"; other errors throw.
+   */
+  async function isOrgAdmin(token: string, i: UserInstallation): Promise<boolean> {
+    let data: unknown;
+    try {
+      data = await call('org membership', `${apiBase}/user/memberships/orgs/${encodeURIComponent(i.accountLogin)}`, { headers: apiHeaders(token) });
+    } catch (err) {
+      if (err instanceof GitHubApiError && (err.status === 404 || err.status === 403)) return false;
+      throw err;
+    }
+    const m = parse('org membership', MembershipSchema, data);
+    return m.state === 'active' && m.role === 'admin' && m.organization.id === i.accountId;
+  }
+
   return {
     /** GitHub's sign-in URL for this user, with state + PKCE (S256). */
     authorizeUrl(userId: string): string {
@@ -181,12 +213,20 @@ export function createGitHubOAuth(o: GitHubOAuthOptions) {
             accountLogin: i.account.login,
             accountType: i.account.type,
             suspendedAt: i.suspended_at ? new Date(i.suspended_at) : null,
+            orgAdmin: false,
           });
         }
         if (data.installations.length < 100 || installations.length >= data.total_count) {
           truncated = false;
           break;
         }
+      }
+      let checks = 0;
+      for (const i of installations) {
+        if (i.accountType !== 'Organization') continue;
+        // Past the cap: not checked, so not linked, and the response says the list was cut short.
+        if (checks++ >= MAX_ORG_CHECKS) truncated = true;
+        else i.orgAdmin = await isOrgAdmin(token, i);
       }
       return { githubUser: { id: user.id, login: user.login }, installations, truncated };
     },
