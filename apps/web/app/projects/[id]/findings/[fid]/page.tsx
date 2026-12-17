@@ -34,7 +34,8 @@ async function Body({ params }: { params: Props["params"] }) {
       api.get(`/projects/${id}`, ProjectSchema),
       api.get(`/projects/${id}/findings/${fid}`, FindingSchema),
       api.get(`/projects/${id}/events?findingId=${fid}&limit=20`, AttackEventPageSchema),
-      api.get(`/projects/${id}/usage`, ProjectUsageSchema),
+      // Optional: a failure here (e.g. an API without /usage yet) must not take the page down.
+      api.get(`/projects/${id}/usage`, ProjectUsageSchema).catch(() => null),
     ]);
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) notFound();

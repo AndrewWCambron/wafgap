@@ -33,7 +33,8 @@ async function Body({ params, searchParams }: { params: PageProps<"/projects/[id
     [project, scans, usage] = await Promise.all([
       api.get(`/projects/${id}`, ProjectSchema),
       api.get(`/projects/${id}/scans?limit=20${cursor ? `&cursor=${cursor}` : ""}`, ScanPageSchema),
-      api.get(`/projects/${id}/usage`, ProjectUsageSchema),
+      // Optional: a failure here (e.g. an API without /usage yet) must not take the page down.
+      api.get(`/projects/${id}/usage`, ProjectUsageSchema).catch(() => null),
     ]);
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) notFound();
@@ -73,7 +74,7 @@ async function Body({ params, searchParams }: { params: PageProps<"/projects/[id
 
       <section className="space-y-4">
         <h2 className="text-lg font-semibold">Usage today</h2>
-        <UsageCard usage={usage} now={new Date()} />
+        {usage ? <UsageCard usage={usage} now={new Date()} /> : <p className="text-sm text-zinc-500">Usage is unavailable right now.</p>}
       </section>
 
       <section className="space-y-4">
