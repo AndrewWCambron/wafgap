@@ -5,6 +5,16 @@ import { z } from 'zod';
  * Backend configuration, parsed from the environment once at startup (module scope in Lambda).
  * Grows as features land (Cloudflare, GitHub, LLM, KMS...). Never put secret values in errors.
  */
+/** THREAT_MODEL T2 defaults; the env vars below override them. The API shows them (GET .../usage). */
+export const LIMIT_DEFAULTS = { maxFindings: 100, perProjectPerDay: 20, globalPerDay: 500 } as const;
+
+/** The limits the worker enforces and the API reports, from one config. */
+export const usageLimits = (c: { MAX_FINDINGS_PER_PROJECT: number; MAX_ANALYSES_PER_PROJECT_PER_DAY: number; MAX_ANALYSES_GLOBAL_PER_DAY: number }) => ({
+  maxFindings: c.MAX_FINDINGS_PER_PROJECT,
+  perProjectPerDay: c.MAX_ANALYSES_PER_PROJECT_PER_DAY,
+  globalPerDay: c.MAX_ANALYSES_GLOBAL_PER_DAY,
+});
+
 const ConfigSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   /**
@@ -16,10 +26,10 @@ const ConfigSchema = z.object({
     .refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres:// or postgresql:// URL')
     .refine((v) => URL.canParse(v), 'must be a valid URL'),
   /** THREAT_MODEL T2: findings beyond this per project are stored but marked cap_reached. */
-  MAX_FINDINGS_PER_PROJECT: z.coerce.number().int().positive().default(100),
+  MAX_FINDINGS_PER_PROJECT: z.coerce.number().int().positive().default(LIMIT_DEFAULTS.maxFindings),
   /** THREAT_MODEL T2 / rule 6: LLM analyses per project per UTC day, and across all projects. */
-  MAX_ANALYSES_PER_PROJECT_PER_DAY: z.coerce.number().int().nonnegative().default(20),
-  MAX_ANALYSES_GLOBAL_PER_DAY: z.coerce.number().int().nonnegative().default(500),
+  MAX_ANALYSES_PER_PROJECT_PER_DAY: z.coerce.number().int().nonnegative().default(LIMIT_DEFAULTS.perProjectPerDay),
+  MAX_ANALYSES_GLOBAL_PER_DAY: z.coerce.number().int().nonnegative().default(LIMIT_DEFAULTS.globalPerDay),
   /** Optional model override; the analyzer's default otherwise. */
   LLM_MODEL: z.string().min(1).max(100).optional(),
   /** Local only: 32 random bytes, base64 (`openssl rand -base64 32`). Refused in production. */

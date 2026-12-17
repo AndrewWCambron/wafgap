@@ -1,4 +1,4 @@
-import { AttackEventPageSchema, FindingSchema, ProjectSchema } from "@wafgap/shared";
+import { AttackEventPageSchema, FindingSchema, ProjectSchema, ProjectUsageSchema } from "@wafgap/shared";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -8,7 +8,7 @@ import { requireUser } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
 import { isUuid } from "@/lib/forms";
 import { blobUrl, issueUrl } from "@/lib/github";
-import { verdictBadge } from "@/lib/verdicts";
+import { findingBadge, notAnalyzedReason } from "@/lib/verdicts";
 import { Pill, Untrusted } from "../../../../badges";
 import { ErrorNote, Loading } from "../../../../components";
 import { StatusForm } from "../status-form";
@@ -28,17 +28,19 @@ async function Body({ params }: { params: Props["params"] }) {
   const { id, fid } = await params;
   if (!isUuid(id) || !isUuid(fid)) notFound();
 
-  let project, finding, events;
+  let project, finding, events, usage;
   try {
-    [project, finding, events] = await Promise.all([
+    [project, finding, events, usage] = await Promise.all([
       api.get(`/projects/${id}`, ProjectSchema),
       api.get(`/projects/${id}/findings/${fid}`, FindingSchema),
       api.get(`/projects/${id}/events?findingId=${fid}&limit=20`, AttackEventPageSchema),
+      api.get(`/projects/${id}/usage`, ProjectUsageSchema),
     ]);
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) notFound();
     return <ErrorNote error={err} />;
   }
+  const reason = notAnalyzedReason(finding, usage, new Date());
 
   return (
     <div className="space-y-8">
@@ -54,7 +56,7 @@ async function Body({ params }: { params: Props["params"] }) {
           <span className="text-base font-normal text-zinc-500">{finding.attackClass}</span>
         </h1>
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <Pill badge={verdictBadge(finding.verdict)} />
+          <Pill badge={findingBadge(finding)} />
           {finding.confidence && <span className="text-zinc-600">{finding.confidence} confidence</span>}
           <span className="text-zinc-600">
             <strong className="tabular-nums">{finding.eventCount}</strong> blocked events · first {formatDate(finding.firstSeen)} · last {formatDate(finding.lastSeen)}
@@ -70,8 +72,8 @@ async function Body({ params }: { params: Props["params"] }) {
 
       <section className="max-w-3xl space-y-3">
         <h2 className="text-lg font-semibold">Analysis</h2>
-        {finding.verdict === null ? (
-          <p className="text-sm text-zinc-600">{finding.analysisNote ? `Not analyzed: ${finding.analysisNote}.` : "Not analyzed yet."}</p>
+        {reason !== null ? (
+          <p className="text-sm text-zinc-600">{reason}</p>
         ) : (
           <>
             {/* LLM output: plain text, never HTML or markdown. */}

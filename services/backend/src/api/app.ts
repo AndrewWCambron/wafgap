@@ -8,6 +8,8 @@ import type { Database } from '../db/client.js';
 import { ensureUser } from '../db/users.js';
 import { bearerToken, type SessionVerifier } from '../auth/verify.js';
 import { registerErrorHandlers } from './errors.js';
+import { LIMIT_DEFAULTS } from '../config.js';
+import type { UsageLimits } from '../db/usage.js';
 import { githubRoutes, type GitHubDeps } from './routes/github.js';
 import { githubWebhookRoutes } from './routes/githubWebhook.js';
 import { healthRoutes } from './routes/health.js';
@@ -58,6 +60,9 @@ export interface AppDeps {
   writes?: ProjectWriteDeps | undefined;
   /** pino options (level, stream). False disables logging. */
   logger?: FastifyServerOptions['logger'];
+  /** The limits GET /projects/:id/usage reports (the worker enforces the same config). Default: LIMIT_DEFAULTS. */
+  limits?: UsageLimits | undefined;
+  now?: (() => Date) | undefined;
 }
 
 export function loggerOptions(level: string, stream?: { write(msg: string): void }): FastifyServerOptions['logger'] {
@@ -94,7 +99,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerErrorHandlers(app);
   healthRoutes(app);
   meRoutes(app, deps);
-  projectRoutes(app, deps);
+  projectRoutes(app, { db: deps.db, writes: deps.writes, limits: deps.limits ?? LIMIT_DEFAULTS, now: deps.now ?? (() => new Date()) });
   if (deps.github) githubRoutes(app, { db: deps.db, github: deps.github });
   if (deps.github && deps.writes) projectWriteRoutes(app, { db: deps.db, github: deps.github.client, writes: deps.writes });
   if (deps.githubWebhookSecret) githubWebhookRoutes(app, { db: deps.db, githubWebhookSecret: deps.githubWebhookSecret });

@@ -1,4 +1,4 @@
-import { ProjectSchema, ScanPageSchema } from "@wafgap/shared";
+import { ProjectSchema, ProjectUsageSchema, ScanPageSchema } from "@wafgap/shared";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -9,6 +9,7 @@ import { formatDate } from "@/lib/format";
 import { isUuid } from "@/lib/forms";
 import { ErrorNote, Loading } from "../../components";
 import { DeleteProject, ScanNow, Settings } from "./controls";
+import { UsageCard } from "./usage";
 
 export default function ProjectPage(props: PageProps<"/projects/[id]">) {
   return (
@@ -27,11 +28,12 @@ async function Body({ params, searchParams }: { params: PageProps<"/projects/[id
   const sp = await searchParams;
   const cursor = typeof sp.scans === "string" && CURSOR.test(sp.scans) ? sp.scans : null;
 
-  let project, scans;
+  let project, scans, usage;
   try {
-    [project, scans] = await Promise.all([
+    [project, scans, usage] = await Promise.all([
       api.get(`/projects/${id}`, ProjectSchema),
       api.get(`/projects/${id}/scans?limit=20${cursor ? `&cursor=${cursor}` : ""}`, ScanPageSchema),
+      api.get(`/projects/${id}/usage`, ProjectUsageSchema),
     ]);
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) notFound();
@@ -68,6 +70,11 @@ async function Body({ params, searchParams }: { params: PageProps<"/projects/[id
           <dd>{project.slackWebhookConfigured ? "webhook configured" : "not configured"}</dd>
         </dl>
       </header>
+
+      <section className="space-y-4">
+        <h2 className="text-lg font-semibold">Usage today</h2>
+        <UsageCard usage={usage} now={new Date()} />
+      </section>
 
       <section className="space-y-4">
         <div className="flex items-center justify-between">

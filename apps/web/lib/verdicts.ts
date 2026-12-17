@@ -33,3 +33,82 @@ const EXPOSURE: Record<string, Badge> = {
 export function exposureBadge(exposure: string | null): Badge {
   return (exposure && EXPOSURE[exposure]) || { label: "Not checked yet", className: "bg-white text-zinc-500 ring-zinc-200" };
 }
+
+/**
+ * Why a finding has no analysis, in plain words (M7). The backend's analysis_note codes:
+ * cap_reached (over the per-project findings limit; stored with verdict 'unclear' so counts stay
+ * visible), route_not_in_repo, handler_not_found. Null when the finding has a real analysis.
+ */
+export const CAP_REACHED = "cap_reached";
+const NOTES: Record<string, Badge & { reason: string }> = {
+  [CAP_REACHED]: {
+    label: "Over findings limit",
+    className: "bg-white text-zinc-500 ring-zinc-200",
+    reason: "Not analyzed: this project reached its findings limit. Blocked requests are still counted.",
+  },
+  route_not_in_repo: {
+    label: "No route in repo",
+    className: "bg-white text-zinc-500 ring-zinc-200",
+    reason: "Not analyzed: no matching route was found in the repository.",
+  },
+  handler_not_found: {
+    label: "Handler not found",
+    className: "bg-white text-zinc-500 ring-zinc-200",
+    reason: "Not analyzed: the route was found, but its handler code couldn't be located in the repository.",
+  },
+};
+
+interface AnalysisState {
+  verdict: VerdictValue | null;
+  analysisNote: string | null;
+}
+
+export const isAnalyzed = (f: AnalysisState) => f.verdict !== null && f.analysisNote !== CAP_REACHED;
+
+/** The list badge: the verdict, or why there is none. */
+export function findingBadge(f: AnalysisState): Badge {
+  if (isAnalyzed(f)) return verdictBadge(f.verdict);
+  const note = f.analysisNote ? NOTES[f.analysisNote] : undefined;
+  if (note) return { label: note.label, className: note.className };
+  return f.analysisNote ? { label: "Not analyzed", className: NOT_ANALYZED.className } : NOT_ANALYZED;
+}
+
+/** "5 h" / "40 min" / "under a minute" until `resetsAt`. */
+export function timeUntil(resetsAt: string, now: Date): string {
+  const min = Math.ceil((Date.parse(resetsAt) - now.getTime()) / 60_000);
+  if (min <= 1) return "under a minute";
+  if (min < 60) return `${min} min`;
+  return `${Math.round(min / 60)} h`;
+}
+
+/**
+ * The sentence for an unanalyzed finding, or null when it has an analysis. `usage` (optional)
+ * says whether an analysis could run now; without it a waiting finding is just "waiting".
+ */
+export function notAnalyzedReason(f: AnalysisState, usage: { analysisAvailable: boolean; resetsAt: string } | null, now: Date): string | null {
+  if (isAnalyzed(f)) return null;
+  if (f.analysisNote) return NOTES[f.analysisNote]?.reason ?? "Not analyzed.";
+  if (usage && !usage.analysisAvailable) return `Waiting: today's analysis limit is used up. Resumes after 00:00 UTC (in ${timeUntil(usage.resetsAt, now)}).`;
+  return "Waiting for analysis: it runs after the next scan.";
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The plain-language lines under the usage meters. Never mentions the service-wide numbers. */
+export function usageNotes(u: {
+  analyses: { used: number; limit: number };
+  analysisAvailable: boolean;
+  findings: { limit: number; overLimit: number; noRouteInRepo: number; waiting: number };
+}): string[] {
+  const out: string[] = [];
+  const { findings: f } = u;
+  if (f.waiting > 0) {
+    if (u.analyses.used >= u.analyses.limit) out.push(`${plural(f.waiting, "finding is", "findings are")} waiting: this project's analyses for today are used up. They resume after 00:00 UTC.`);
+    else if (!u.analysisAvailable) out.push(`${plural(f.waiting, "finding is", "findings are")} waiting for analysis capacity. They resume after 00:00 UTC at the latest.`);
+    else out.push(`${plural(f.waiting, "finding is", "findings are")} waiting for analysis after the next scan.`);
+  }
+  if (f.overLimit > 0)
+    out.push(`${plural(f.overLimit, "finding is", "findings are")} over the limit of ${f.limit} and won't be analyzed. Their blocked requests are still counted.`);
+  if (f.noRouteInRepo > 0) out.push(`${plural(f.noRouteInRepo, "finding has", "findings have")} no matching route in the repository.`);
+  return out;
+}
