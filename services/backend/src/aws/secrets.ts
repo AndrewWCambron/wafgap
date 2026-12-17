@@ -15,6 +15,8 @@ export const SECRET_KEYS = [
   'GITHUB_APP_CLIENT_SECRET',
   'GITHUB_STATE_SECRET',
   'LLM_API_KEY',
+  'CLERK_SECRET_KEY',
+  'EMAIL_UNSUBSCRIBE_SECRET',
 ] as const;
 
 const SecretSchema = z.strictObject(Object.fromEntries(SECRET_KEYS.map((k) => [k, z.string().min(1).optional()])) as Record<(typeof SECRET_KEYS)[number], z.ZodOptional<z.ZodString>>);

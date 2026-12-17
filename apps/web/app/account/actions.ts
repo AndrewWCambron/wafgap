@@ -1,6 +1,8 @@
 "use server";
 
 import { auth, clerkClient } from "@clerk/nextjs/server";
+import { MeSettingsSchema } from "@wafgap/shared";
+import { revalidatePath } from "next/cache";
 import { actionError } from "@/lib/actions";
 import { api } from "@/lib/api";
 import { DELETE_ACCOUNT_PHRASE, isDeleteAccountConfirmed, type ActionResult } from "@/lib/forms";
@@ -27,4 +29,17 @@ export async function deleteAccount(_prev: ActionResult, form: FormData): Promis
     return { status: "error", message: "Your WAFGap data was deleted, but your sign-in wasn't. Try again to finish." };
   }
   return { status: "ok", message: "Your account was deleted." };
+}
+
+/** Weekly digest email on or off (PATCH /me/settings). The caller's own setting only. */
+export async function setEmailDigest(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  await auth.protect();
+  const on = form.get("emailDigest") === "on";
+  try {
+    await api.patch("/me/settings", { emailDigest: on }, MeSettingsSchema);
+  } catch (err) {
+    return actionError(err);
+  }
+  revalidatePath("/account");
+  return { status: "ok", message: on ? "The weekly email is on." : "The weekly email is off." };
 }

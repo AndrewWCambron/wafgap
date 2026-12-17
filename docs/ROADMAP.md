@@ -69,7 +69,7 @@ See ARCHITECTURE → Finding types.
 - [x] Self-serve account deletion (`/account`, `DELETE /me`), needed before PRIVACY.md
 - [x] `PRIVACY.md` (what we store, what goes to the LLM provider, retention), also served at `/privacy`
 - [x] Usage caps surfaced in the UI (`GET /projects/:id/usage`, "Usage today" on the project page, plain-language reasons for unanalyzed findings)
-- [ ] Weekly digest by email (Amazon SES: verified domain, leave the sandbox; addresses from Clerk; unsubscribe link). Reaches public-repo users and covers all of a user's projects
+- [x] Weekly digest by email (Amazon SES: verified domain, leave the sandbox; addresses from Clerk; unsubscribe link). Reaches public-repo users and covers all of a user's projects. On by default; `/account` toggle, one-click unsubscribe (DECISIONS #49)
 
 Launch tasks:
 - [ ] Clerk production instance (custom domain, production keys in Vercel and Secrets Manager)

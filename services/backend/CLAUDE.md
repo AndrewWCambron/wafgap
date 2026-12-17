@@ -3,7 +3,7 @@
 Runs on **AWS Lambda** (DECISIONS #13). One package, shared code, three kinds of entrypoint:
 - `src/api/lambda.ts`: Fastify app wrapped with `@fastify/aws-lambda`, behind an API Gateway HTTP API
 - `src/api/local.ts`: the same Fastify app with `app.listen()` for local development (port 4000)
-- `src/worker/lambda.ts`: SQS-triggered handler that dispatches jobs: `tick`, `poll_project`, `analyze_finding`, `notify_finding`, `check_dependencies`, `prune`, `digest`, `digest_project`
+- `src/worker/lambda.ts`: SQS-triggered handler that dispatches jobs: `tick`, `poll_project`, `analyze_finding`, `notify_finding`, `check_dependencies`, `prune`, `digest`, `digest_project`, `digest_email`
 - `src/cli/*.ts`: local dev scripts that call the same job functions directly (M1/M2), no SQS needed
 
 The Fastify app is built in `src/api/app.ts` (`buildApp(deps)`) and knows nothing about Lambda. Keep it that way, so moving to a container later is a one-file change.
@@ -20,6 +20,7 @@ src/
   cloudflare/         wires createCloudflareClient (@wafgap/cloudflare: fetch, pagination, retries) with the decrypted token
   llm/                provider client implementing analyzer's interface
   jobs/               pollProject.ts, planAnalyses.ts, analyzeFinding.ts, checkDependencies.ts, maintenance.ts (tick, prune), notifyFinding.ts (GitHub Issues, Slack), digest.ts (weekly digest)
+  email/              digest.ts: pure weekly email (escaped, one-click headers); token.ts: unsubscribe HMAC; ses.ts: SESv2 sender; clerk.ts: address lookup at send time (never stored or logged)
   notify/             issue.ts: pure issue title/body rendering (untrusted text only in code blocks, THREAT_MODEL T8); slack.ts: escaped message + webhook POST (URL never logged, T7); digest.ts: weekly digest issue + comment
   api/                app.ts, lambda.ts (entry) + lambdaHandler.ts (@fastify/aws-lambda adapter: base64 bodies decoded to bytes, comma query parsing off), local.ts, routes/
   worker/             runner.ts (createJobRunner: one job, shared with dev:api), sqs.ts (handleSqsBatch: zod-parse each record, partial batch failures), lambda.ts (entry)

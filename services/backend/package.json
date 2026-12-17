@@ -21,6 +21,7 @@
     "@anthropic-ai/sdk": "^1.20.0",
     "@aws-sdk/client-kms": "^3.1189.0",
     "@aws-sdk/client-secrets-manager": "^3.1190.0",
+    "@aws-sdk/client-sesv2": "^3.1192.0",
     "@aws-sdk/client-sqs": "^3.1190.0",
     "@clerk/backend": "^3.39.0",
     "@fastify/aws-lambda": "^6.4.2",

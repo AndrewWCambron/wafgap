@@ -125,7 +125,7 @@ You run these; Claude never runs `cdk deploy` (infra/CLAUDE.md).
 - [ ] **During the first deploy** (with `apiDomain` set) it waits on the ACM certificate: in the ACM console, open the pending certificate and add its CNAME record in Cloudflare as **DNS only (grey cloud)**. The deploy continues once ACM sees it (a few minutes)
 - [ ] After the deploy: add `api.wafgap.com` in Cloudflare as a **proxied** CNAME to the `ApiDomainTarget` output, so the API sits behind Cloudflare (the execute-api URL is disabled, so this is the only way in). SSL/TLS mode **Full (strict)**
 - [ ] Confirm the SNS subscription email AWS sends (DLQ alarm). The budget emails need no confirmation
-- [ ] Set the secret's value (the `SecretArn` output). ONE secret, a JSON object with exactly these keys (DECISIONS #41): `DATABASE_URL` (Supabase **transaction pooler** URL), `GITHUB_APP_PRIVATE_KEY` (one line with `\n`), `GITHUB_APP_WEBHOOK_SECRET`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_STATE_SECRET`, `LLM_API_KEY`. Any other key makes the Lambdas refuse to start. Set it in the console (Secrets Manager → the secret → Retrieve/Edit secret value → Plaintext), never in a file in the repo. The Lambdas read it at start-up (see Operations in §8)
+- [ ] Set the secret's value (the `SecretArn` output). ONE secret, a JSON object with exactly these keys (DECISIONS #41): `DATABASE_URL` (Supabase **transaction pooler** URL), `GITHUB_APP_PRIVATE_KEY` (one line with `\n`), `GITHUB_APP_WEBHOOK_SECRET`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_STATE_SECRET`, `LLM_API_KEY`, and for the email digest (M7, §8b) `CLERK_SECRET_KEY` and `EMAIL_UNSUBSCRIBE_SECRET`. Any other key makes the Lambdas refuse to start. Set it in the console (Secrets Manager → the secret → Retrieve/Edit secret value → Plaintext), never in a file in the repo. The Lambdas read it at start-up (see Operations in §8)
 - [ ] Apply the migrations to the cloud Supabase project yourself (Claude never runs `db push`)
 
 ## 8. Production GitHub App and Vercel **[M5]**
@@ -163,6 +163,15 @@ The deployed stack and the dashboard on `app.wafgap.com` need their own GitHub A
 - Changing the secret: the Lambdas read it once per instance start. `cdk deploy` with a change, or any configuration change, starts new instances; an unchanged deploy does not. Otherwise instances are replaced within hours
 - A DLQ alarm email: read the worker logs for the failing job, fix it, then redrive the DLQ (SQS console → the DLQ → **Start DLQ redrive**)
 - The Lambda concurrency limit of a new account is 10: raise it in Service Quotas (Lambda → Concurrent executions, ask for 1000) before real traffic
+
+## 8b. Weekly digest email (Amazon SES) **[M7]**
+Without these the email digest stays off; the worker logs `email digest off: not configured` with the missing names.
+- [ ] Add `"emailDomain": "wafgap.com"` to `infra/deploy.config.json`, then `cdk diff` and `cdk deploy`. The stack adds an SES domain identity (Easy DKIM, MAIL FROM `mail.wafgap.com`), a configuration set that suppresses bounced and complained addresses, and `ses:SendEmail` for the worker on those two only. No fixed cost: SES bills per email
+- [ ] **Deploy before adding the secrets below**: the running code rejects unknown keys in the secret, so the Lambdas would fail to start
+- [ ] Cloudflare DNS for wafgap.com, from the stack outputs: the three `EmailDkim1-3` CNAMEs (**DNS only**, grey cloud), the `EmailMailFromMx` MX record and the `EmailMailFromSpf` TXT record (both on `mail.wafgap.com`). They don't touch Email Routing's records on the root domain. Recommended: a TXT record `_dmarc.wafgap.com` = `v=DMARC1; p=none; rua=mailto:privacy@wafgap.com`. The SES console (Identities → wafgap.com) shows "Verified" once DKIM resolves (usually minutes)
+- [ ] In the secret, add `CLERK_SECRET_KEY` (the production instance's key; the same value as in Vercel) and `EMAIL_UNSUBSCRIBE_SECRET` (`openssl rand -base64 32`). The Lambdas pick them up on their next cold start: force one with `cdk deploy` again, or wait
+- [ ] Request SES production access (SES console → Account dashboard → Request production access; mail type **Transactional**, website `https://app.wafgap.com`). Until AWS approves (usually within a day), SES only delivers to verified addresses: verify your own (SES → Identities → Create identity → Email address) to test
+- [ ] Test: send `{"type":"digest"}` to the jobs queue and look for `digest_email` with `outcome: sent` in the worker logs. Then check that Cloudflare's WAF on api.wafgap.com doesn't block the one-click unsubscribe `POST /email/unsubscribe` (Gmail's servers send it): the email's footer link works either way, through the web app
 
 ## 9. Environment variables
 Copy `.env.example` → `.env` (git-ignored) and fill it in as you complete the steps above.

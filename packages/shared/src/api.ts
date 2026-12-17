@@ -26,6 +26,17 @@ export const MeResponseSchema = z.object({
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;
 
+/** GET/PATCH /me/settings (M7). emailDigest: the weekly digest email, on by default. */
+export const MeSettingsSchema = z.object({ emailDigest: z.boolean() });
+export type MeSettings = z.infer<typeof MeSettingsSchema>;
+export const UpdateMeSettingsBodySchema = z.strictObject({ emailDigest: z.boolean() });
+
+/** POST /email/unsubscribe (M7): public, authorized by the signed link's u + t only. */
+export const EmailUnsubscribeQuerySchema = z.object({
+  u: z.uuid(),
+  t: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+});
+
 // ---------------------------------------------------------------------------------------------
 // M3 read/edit endpoints. Dates are ISO strings. Untrusted attack text (paths, queries, user
 // agents, rule descriptions) is returned as plain strings: clients must render it as text.

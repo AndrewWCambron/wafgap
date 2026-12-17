@@ -14,6 +14,7 @@ import { githubRoutes, type GitHubDeps } from './routes/github.js';
 import { githubWebhookRoutes } from './routes/githubWebhook.js';
 import { healthRoutes } from './routes/health.js';
 import { meRoutes } from './routes/me.js';
+import { emailRoutes } from './routes/email.js';
 import { projectRoutes } from './routes/projects.js';
 import { projectWriteRoutes, type ProjectWriteDeps } from './routes/projectWrites.js';
 
@@ -58,6 +59,8 @@ export interface AppDeps {
   github?: GitHubDeps | undefined;
   /** Cipher, Cloudflare client and queue. With `github`, enables POST /projects and POST .../scans. */
   writes?: ProjectWriteDeps | undefined;
+  /** M7: verifies one-click unsubscribe links. Without it, POST /email/unsubscribe is not registered. */
+  emailUnsubscribeSecret?: string | undefined;
   /** pino options (level, stream). False disables logging. */
   logger?: FastifyServerOptions['logger'];
   /** The limits GET /projects/:id/usage reports (the worker enforces the same config). Default: LIMIT_DEFAULTS. */
@@ -102,6 +105,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   projectRoutes(app, { db: deps.db, writes: deps.writes, limits: deps.limits ?? LIMIT_DEFAULTS, now: deps.now ?? (() => new Date()) });
   if (deps.github) githubRoutes(app, { db: deps.db, github: deps.github });
   if (deps.github && deps.writes) projectWriteRoutes(app, { db: deps.db, github: deps.github.client, writes: deps.writes });
+  if (deps.emailUnsubscribeSecret) emailRoutes(app, { db: deps.db, unsubscribeSecret: deps.emailUnsubscribeSecret });
   if (deps.githubWebhookSecret) githubWebhookRoutes(app, { db: deps.db, githubWebhookSecret: deps.githubWebhookSecret });
   return app;
 }

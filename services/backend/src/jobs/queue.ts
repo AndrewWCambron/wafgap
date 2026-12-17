@@ -31,6 +31,8 @@ export const JobSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('digest') }),
   /** M6: comment last week's summary (weekStart: its Monday, YYYY-MM-DD) on the digest issue. */
   z.strictObject({ type: z.literal('digest_project'), projectId: z.uuid(), weekStart: z.iso.date() }),
+  /** M7: last week's digest by email, one per user (all their projects). */
+  z.strictObject({ type: z.literal('digest_email'), userId: z.uuid(), weekStart: z.iso.date() }),
   /** Re-check the project's dependency findings against its lockfiles at HEAD and OSV. */
   z.strictObject({ type: z.literal('check_dependencies'), projectId: z.uuid() }),
 ]);

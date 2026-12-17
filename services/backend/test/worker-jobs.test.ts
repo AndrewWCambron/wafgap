@@ -128,6 +128,7 @@ async function setup(opts: { limits?: { perProjectPerDay: number; globalPerDay: 
   ];
   const deps: WorkerDeps = {
     db,
+    email: null,
     now: () => NOW,
     queue,
     createCfClient: (token) => createCloudflareClient({ token, fetch: cfFetch(events), now: () => NOW, retry: { sleep: async () => {}, random: () => 0 } }),

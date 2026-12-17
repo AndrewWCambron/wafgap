@@ -126,3 +126,41 @@ test('bundling: both handlers bundle with esbuild (ESM, Node 24)', { timeout: 18
   assert.equal(fns.length, 2);
   for (const f of fns) assert.equal(f.Properties.Handler, 'index.handler');
 });
+
+test('email digest (M7): SES identity with DKIM and MAIL FROM, suppression, one scoped send permission', () => {
+  const e = synth(DeployConfigSchema.parse({ ...CONFIG, emailDomain: 'example.com' }));
+  e.hasResourceProperties('AWS::SES::EmailIdentity', {
+    EmailIdentity: 'example.com',
+    MailFromAttributes: { MailFromDomain: 'mail.example.com' },
+    ConfigurationSetAttributes: { ConfigurationSetName: Match.anyValue() },
+  });
+  e.hasResourceProperties('AWS::SES::ConfigurationSet', { SuppressionOptions: { SuppressedReasons: ['BOUNCE', 'COMPLAINT'] } });
+  const fns = Object.values(e.findResources('AWS::Lambda::Function')) as Array<{ Properties: Record<string, any> }>;
+  const worker = fns.find((f) => f.Properties.Timeout === 300)!.Properties.Environment.Variables;
+  const api = fns.find((f) => f.Properties.Timeout === 15)!.Properties.Environment.Variables;
+  assert.equal(worker.EMAIL_FROM, 'WAFGap <digest@example.com>');
+  assert.equal(worker.API_URL, 'https://api.example.com');
+  assert.ok(worker.SES_CONFIGURATION_SET);
+  assert.equal(api.SES_CONFIGURATION_SET, undefined, 'only the worker sends');
+  for (const k of ['CLERK_SECRET_KEY', 'EMAIL_UNSUBSCRIBE_SECRET']) assert.equal(worker[k] ?? api[k], undefined, `${k} must come from the secret`);
+
+  // ses:* only in the worker's policy, and only SendEmail on our identity + configuration set.
+  const statements = Object.entries(e.findResources('AWS::IAM::Policy')).flatMap(([id, p]) =>
+    (p as { Properties: { PolicyDocument: { Statement: Array<{ Action: string | string[]; Resource: unknown }> } } }).Properties.PolicyDocument.Statement.map((s) => ({ id, ...s })),
+  );
+  const sesStatements = statements.filter((s) => [s.Action].flat().some((a) => a.startsWith('ses:')));
+  assert.equal(sesStatements.length, 1);
+  assert.deepEqual(sesStatements[0]!.Action, 'ses:SendEmail');
+  assert.match(sesStatements[0]!.id, /Worker/);
+  assert.equal((sesStatements[0]!.Resource as unknown[]).length, 2);
+  assert.ok(!JSON.stringify(sesStatements[0]!.Resource).includes('"*"'));
+
+  const outputs = Object.keys(e.toJSON().Outputs);
+  for (const o of ['EmailDkim1', 'EmailDkim2', 'EmailDkim3', 'EmailMailFromMx', 'EmailMailFromSpf']) assert.ok(outputs.includes(o), o);
+});
+
+test('email digest off without emailDomain: no SES resources or permissions', () => {
+  t.resourceCountIs('AWS::SES::EmailIdentity', 0);
+  t.resourceCountIs('AWS::SES::ConfigurationSet', 0);
+  assert.ok(!JSON.stringify(t.toJSON()).includes('ses:SendEmail'));
+});

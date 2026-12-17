@@ -152,6 +152,8 @@ export interface Scans {
 export interface Users {
   clerk_user_id: string;
   created_at: Generated<Timestamp>;
+  email_digest_enabled: Generated<boolean>;
+  email_digest_last_week: Timestamp | null;
   github_login: string | null;
   id: Generated<string>;
   updated_at: Generated<Timestamp>;

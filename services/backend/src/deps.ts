@@ -8,7 +8,9 @@ import { createOsvClient } from '@wafgap/osv';
 import type { AppDeps } from './api/app.js';
 import { loggerOptions } from './api/app.js';
 import { createClerkVerifier } from './auth/verify.js';
-import { loadApiConfig, loadWorkerConfig, usageLimits } from './config.js';
+import { loadApiConfig, loadWorkerConfig, usageLimits, type WorkerConfig } from './config.js';
+import { createClerkEmailLookup } from './email/clerk.js';
+import { createSesSender } from './email/ses.js';
 import { createTokenCipher, decryptingTokenSource } from './crypto/index.js';
 import { createDb } from './db/client.js';
 import { createGitHubClient } from './github/client.js';
@@ -39,6 +41,7 @@ export function buildApiDeps(env: Record<string, string | undefined>): AppDeps {
     logger: loggerOptions(c.LOG_LEVEL),
     limits: usageLimits(c),
     githubWebhookSecret: c.GITHUB_APP_WEBHOOK_SECRET,
+    emailUnsubscribeSecret: c.EMAIL_UNSUBSCRIBE_SECRET,
     github,
     writes: c.QUEUE_URL ? { cipher: createTokenCipher(c), createCfClient, queue: sqsJobQueue(new SQSClient({}), c.QUEUE_URL) } : undefined,
   };
@@ -59,10 +62,29 @@ export function buildWorkerDeps(env: Record<string, string | undefined>): Worker
     repo: github ? createRepoReader(github) : null,
     github,
     appUrl: c.APP_URL ?? null,
+    email: emailDeps(c),
     llm: c.LLM_API_KEY ? createLlm({ apiKey: c.LLM_API_KEY, model: c.LLM_MODEL }) : null,
     osv: createOsvClient(),
     maxFindings: c.MAX_FINDINGS_PER_PROJECT,
     limits: { perProjectPerDay: c.MAX_ANALYSES_PER_PROJECT_PER_DAY, globalPerDay: c.MAX_ANALYSES_GLOBAL_PER_DAY },
     log: jsonLog,
+  };
+}
+
+/** The email digest needs all of these; without any one it is off (logged once at init). */
+function emailDeps(c: WorkerConfig): WorkerDeps['email'] {
+  const { CLERK_SECRET_KEY, EMAIL_UNSUBSCRIBE_SECRET, SES_CONFIGURATION_SET, APP_URL, API_URL } = c;
+  if (!CLERK_SECRET_KEY || !EMAIL_UNSUBSCRIBE_SECRET || !SES_CONFIGURATION_SET || !APP_URL || !API_URL) {
+    jsonLog('email digest off: not configured', {
+      missing: Object.entries({ CLERK_SECRET_KEY, EMAIL_UNSUBSCRIBE_SECRET, SES_CONFIGURATION_SET, APP_URL, API_URL }).filter(([, v]) => !v).map(([k]) => k),
+    });
+    return null;
+  }
+  return {
+    lookupEmail: createClerkEmailLookup(CLERK_SECRET_KEY),
+    send: createSesSender({ from: c.EMAIL_FROM, configurationSet: SES_CONFIGURATION_SET }),
+    appUrl: APP_URL,
+    apiUrl: API_URL,
+    unsubscribeSecret: EMAIL_UNSUBSCRIBE_SECRET,
   };
 }

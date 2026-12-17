@@ -10,6 +10,7 @@
 import { sql } from 'kysely';
 import type { Database } from '../db/client.js';
 import { digestStats, getDigestState, listDigestProjects, recordDigest } from '../db/digest.js';
+import { listEmailDigestUsers } from '../db/emailDigest.js';
 import { getProjectForJob } from '../db/projects.js';
 import type { GitHubIssue } from '../github/client.js';
 import { DIGEST_TITLE, digestComment, digestIssueBody, hasDigestMarker, isoDay, isQuietWeek, lastFullWeek } from '../notify/digest.js';
@@ -20,12 +21,17 @@ import type { Job, JobQueue } from './queue.js';
 export type DigestJob = Extract<Job, { type: 'digest_project' }>;
 export type DigestOutcome = 'gone' | 'disabled' | 'stale_week' | 'already_posted' | 'quiet' | 'public_repo' | 'repo_unavailable' | 'posted';
 
-/** The scheduler's `digest`: one job per eligible project, for last week. */
-export async function queueDigests(deps: { db: Database; queue: JobQueue; now: () => Date }): Promise<number> {
+/**
+ * The scheduler's `digest`, for last week: one `digest_project` per eligible project (when GitHub
+ * is configured) and one `digest_email` per user with the email on (when email is configured).
+ */
+export async function queueDigests(deps: { db: Database; queue: JobQueue; now: () => Date; issues: boolean; email: boolean }): Promise<{ projects: number; emails: number }> {
   const weekStart = isoDay(lastFullWeek(deps.now()).start);
-  const ids = await listDigestProjects(deps.db);
-  for (const projectId of ids) await deps.queue.enqueue({ type: 'digest_project', projectId, weekStart });
-  return ids.length;
+  const projectIds = deps.issues ? await listDigestProjects(deps.db) : [];
+  for (const projectId of projectIds) await deps.queue.enqueue({ type: 'digest_project', projectId, weekStart });
+  const userIds = deps.email ? await listEmailDigestUsers(deps.db) : [];
+  for (const userId of userIds) await deps.queue.enqueue({ type: 'digest_email', userId, weekStart });
+  return { projects: projectIds.length, emails: userIds.length };
 }
 
 export function isOurDigestIssue(issue: GitHubIssue, botLogin: string, projectId: string): boolean {

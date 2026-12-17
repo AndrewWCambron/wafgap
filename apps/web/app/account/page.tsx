@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { MeSettingsSchema } from "@wafgap/shared";
+import { api } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
-import { Loading } from "../components";
+import { ErrorNote, Loading } from "../components";
+import { EmailDigestForm } from "./email-form";
 import { DeleteAccountForm } from "./delete-form";
 
 export default function AccountPage() {
@@ -17,6 +20,12 @@ export default function AccountPage() {
 
 async function Account() {
   await requireUser();
+  let settings;
+  try {
+    settings = await api.get("/me/settings", MeSettingsSchema);
+  } catch (err) {
+    return <ErrorNote error={err} />;
+  }
   return (
     <div className="max-w-2xl space-y-6">
       <p className="text-sm text-zinc-600">
@@ -26,6 +35,14 @@ async function Account() {
         </Link>
         .
       </p>
+      <div className="space-y-4 rounded-lg border border-zinc-200 bg-white p-5">
+        <h2 className="text-lg font-semibold">Weekly email</h2>
+        <p className="text-sm text-zinc-700">
+          Every Monday: blocked requests, new findings and the endpoints that look exposed, for all your projects. Sent to your sign-in email, and only
+          in weeks with activity. No attack data, code or analysis text.
+        </p>
+        <EmailDigestForm enabled={settings.emailDigest} />
+      </div>
       <div className="space-y-4 rounded-lg border border-red-200 bg-white p-5">
         <h2 className="text-lg font-semibold">Delete your account</h2>
         <div className="space-y-2 text-sm text-zinc-700">

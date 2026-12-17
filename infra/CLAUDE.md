@@ -8,8 +8,9 @@ Resources:
 - **Worker Lambda** (arm64, 1024 MB, 5 min timeout) with an SQS event source: batch size 5, `reportBatchItemFailures: true`. **Event source `maxConcurrency: 5`** (not reserved concurrency: new accounts can have a total limit of 10, and AWS refuses reservations that leave fewer than 100 unreserved; nothing else invokes the worker, so the event source cap is equivalent; DECISIONS #42). This caps parallel jobs, DB connections and LLM spend rate.
 - **SQS queue** with visibility timeout **30 min** (AWS recommends at least 6× the worker timeout) + **DLQ** (maxReceiveCount 5) + a CloudWatch alarm on DLQ depth > 0.
 - **EventBridge Scheduler:** every 15 minutes → SQS message `{ "type": "tick" }`; daily → `{ "type": "prune" }`; Mondays 14:00 UTC → `{ "type": "digest" }` (M6).
+- **SES (M7, when `emailDomain` is set):** a domain identity (Easy DKIM, MAIL FROM `mail.<domain>`) and a configuration set suppressing bounces and complaints. The worker may call `ses:SendEmail` on those two only. DNS records go in Cloudflare by hand (stack outputs). Billed per email, no fixed cost.
 - **KMS key** (symmetric) for Cloudflare token envelope encryption. Only the two Lambda roles may use it.
-- **Secrets Manager:** `DATABASE_URL`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET`, `CLERK_SECRET_KEY`, `LLM_API_KEY`. Values are set by hand, never in CDK code. Lambdas read them once at init and cache them in module scope.
+- **Secrets Manager:** `DATABASE_URL`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET`, `CLERK_SECRET_KEY` (email digest), `EMAIL_UNSUBSCRIBE_SECRET`, `LLM_API_KEY`. Values are set by hand, never in CDK code. Lambdas read them once at init and cache them in module scope.
 - **CloudWatch log groups** with 14-day retention (the default is forever, which slowly costs money).
 - **AWS Budgets** alarm at $20/month (email at 80% actual, 100% forecast), for the whole account (a tag filter needs the cost allocation tag activated first).
 - **SNS topic** with an email subscription for the DLQ alarm (confirm the email AWS sends).
