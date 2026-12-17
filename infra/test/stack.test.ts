@@ -50,6 +50,10 @@ test('functions: Node 24 on arm64, sizes and timeouts, production env without se
     assert.ok(env.APP_SECRET_ID && env.QUEUE_URL && env.KMS_KEY_ARN);
   }
   assert.equal(byTimeout[300]!.Environment.Variables.APP_URL, 'https://app.example.com', 'issue links default to the first authorized party');
+  // The worker enforces the daily limits and the API reports them: both must get the same values.
+  const limits = (f: { Environment: { Variables: Record<string, string> } }) => [f.Environment.Variables.MAX_ANALYSES_PER_PROJECT_PER_DAY, f.Environment.Variables.MAX_ANALYSES_GLOBAL_PER_DAY];
+  assert.ok(limits(byTimeout[300]!).every(Boolean));
+  assert.deepEqual(limits(byTimeout[15]!), limits(byTimeout[300]!));
 });
 
 test('queue: worker gets batches of 5 with partial failures, at most 5 at once; DLQ after 5 receives', () => {

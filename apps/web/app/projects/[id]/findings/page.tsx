@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api-errors";
 import { requireUser } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
 import { isUuid } from "@/lib/forms";
-import { exposureBadge, STATUS_LABELS, verdictBadge } from "@/lib/verdicts";
+import { exposureBadge, findingBadge, STATUS_LABELS, verdictBadge } from "@/lib/verdicts";
 import { Pill, Untrusted } from "../../../badges";
 import { ErrorNote, Loading } from "../../../components";
 import { inputClass, secondaryButton } from "../../../form-ui";
@@ -101,7 +101,7 @@ async function Body({ params, searchParams }: { params: Props["params"]; searchP
               {findings.items.map((f) => (
                 <tr key={f.id} className="border-b border-zinc-100 align-top">
                   <td className="px-3 py-2">
-                    <Pill badge={verdictBadge(f.verdict)} />
+                    <Pill badge={findingBadge(f)} />
                     {f.injectionSuspected && <span className="ml-2 text-xs text-red-700" title="Possible prompt injection in the attack data or code">⚠ injection?</span>}
                   </td>
                   <td className="px-3 py-2">

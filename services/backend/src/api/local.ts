@@ -3,7 +3,7 @@
  * Reads the repo-root .env. Refuses a non-local database.
  */
 import { fileURLToPath } from 'node:url';
-import { loadApiConfig } from '../config.js';
+import { loadApiConfig, usageLimits } from '../config.js';
 import { createDb } from '../db/client.js';
 import { createClerkVerifier } from '../auth/verify.js';
 import { isLocalDatabaseUrl } from '../cli/dev-project.js';
@@ -87,6 +87,7 @@ const app = buildApp({
     authorizedParties: config.CLERK_AUTHORIZED_PARTIES,
   }),
   logger: loggerOptions(config.LOG_LEVEL),
+  limits: usageLimits(config),
   githubWebhookSecret: config.GITHUB_APP_WEBHOOK_SECRET,
   github,
   writes,

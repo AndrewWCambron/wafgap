@@ -68,7 +68,7 @@ See ARCHITECTURE → Finding types.
 - [x] README with the architecture diagram + threat model summary (Mermaid; also LICENSE: AGPL-3.0-only, SECURITY.md: GitHub private vulnerability reporting)
 - [x] Self-serve account deletion (`/account`, `DELETE /me`), needed before PRIVACY.md
 - [x] `PRIVACY.md` (what we store, what goes to the LLM provider, retention), also served at `/privacy`
-- [ ] Usage caps surfaced in the UI
+- [x] Usage caps surfaced in the UI (`GET /projects/:id/usage`, "Usage today" on the project page, plain-language reasons for unanalyzed findings)
 - [ ] Weekly digest by email (Amazon SES: verified domain, leave the sandbox; addresses from Clerk; unsubscribe link). Reaches public-repo users and covers all of a user's projects
 
 Launch tasks:

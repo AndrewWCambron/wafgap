@@ -13,6 +13,7 @@ import {
   ListQuerySchema,
   AttackEventPageSchema,
   ProjectListSchema,
+  ProjectUsageSchema,
   ScanPageSchema,
   UpdateFindingBodySchema,
   UpdateProjectBodySchema,
@@ -29,6 +30,7 @@ import {
   setFindingStatus,
 } from '../../db/lists.js';
 import { deleteProject, listProjectsForUser, updateProject } from '../../db/projects.js';
+import { projectUsage, type UsageLimits } from '../../db/usage.js';
 import { NotFoundError } from '../../errors.js';
 import { dependencyFindingDto, eventDto, findingDto, projectDto, scanDto } from '../dto.js';
 import { decodeCursor } from '../pagination.js';
@@ -45,7 +47,10 @@ function childId(fid: string): string {
   return fid;
 }
 
-export function projectRoutes(app: FastifyInstance, deps: { db: Database; writes?: { queue: JobQueue } | undefined }): void {
+export function projectRoutes(
+  app: FastifyInstance,
+  deps: { db: Database; writes?: { queue: JobQueue } | undefined; limits: UsageLimits; now: () => Date },
+): void {
   const { db } = deps;
   const userId = (req: { auth: { userId: string } | null }) => req.auth!.userId;
   const load = (req: { auth: { userId: string } | null; params: unknown }) =>
@@ -57,6 +62,12 @@ export function projectRoutes(app: FastifyInstance, deps: { db: Database; writes
   });
 
   app.get('/projects/:id', async (req) => projectDto(await load(req)));
+
+  /** M7: usage against this project's limits. Counts only; never the service-wide numbers. */
+  app.get('/projects/:id/usage', async (req) => {
+    const project = await load(req);
+    return ProjectUsageSchema.parse(await projectUsage(db, project.id, deps.now(), deps.limits));
+  });
 
   app.patch('/projects/:id', async (req) => {
     const project = await load(req);

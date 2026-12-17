@@ -109,6 +109,9 @@ export class WafgapStack extends Stack {
       QUEUE_URL: queue.queueUrl,
       KMS_KEY_ARN: key.keyArn,
       GITHUB_APP_CLIENT_ID: config.github.appClientId,
+      // The worker enforces these and the API reports them (GET /projects/:id/usage): one source.
+      MAX_ANALYSES_PER_PROJECT_PER_DAY: String(config.maxAnalysesPerProjectPerDay),
+      MAX_ANALYSES_GLOBAL_PER_DAY: String(config.maxAnalysesGlobalPerDay),
     };
     const api = fn('Api', `${BACKEND}/api/lambda.ts`, {
       memorySize: 512,
@@ -127,8 +130,6 @@ export class WafgapStack extends Stack {
       timeout: WORKER_TIMEOUT,
       environment: {
         ...shared,
-        MAX_ANALYSES_PER_PROJECT_PER_DAY: String(config.maxAnalysesPerProjectPerDay),
-        MAX_ANALYSES_GLOBAL_PER_DAY: String(config.maxAnalysesGlobalPerDay),
         APP_URL: config.appUrl ?? config.clerk.authorizedParties[0]!,
         ...(config.llmModel ? { LLM_MODEL: config.llmModel } : {}),
       },

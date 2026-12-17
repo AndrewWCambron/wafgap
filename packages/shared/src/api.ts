@@ -70,6 +70,29 @@ export type ProjectDto = z.infer<typeof ProjectSchema>;
 
 export const ProjectListSchema = z.object({ items: z.array(ProjectSchema) });
 
+/**
+ * GET /projects/:id/usage (M7): this project's limits. The service-wide daily limit is never
+ * exposed as a number; `analysisAvailable` is false when either limit is used up for today.
+ */
+export const ProjectUsageSchema = z.object({
+  /** The UTC day the analysis count is for, and when it resets (next 00:00 UTC). */
+  day: z.iso.date(),
+  resetsAt: IsoDate,
+  analyses: z.object({ used: z.number().int().nonnegative(), limit: z.number().int().nonnegative() }),
+  analysisAvailable: z.boolean(),
+  findings: z.object({
+    count: z.number().int().nonnegative(),
+    limit: z.number().int().positive(),
+    /** Stored and counted, but not analyzed: over the per-project findings limit. */
+    overLimit: z.number().int().nonnegative(),
+    /** Not analyzed: no matching route in the repository. */
+    noRouteInRepo: z.number().int().nonnegative(),
+    /** Not analyzed yet (queued, or waiting for the daily limit). */
+    waiting: z.number().int().nonnegative(),
+  }),
+});
+export type ProjectUsage = z.infer<typeof ProjectUsageSchema>;
+
 export const UpdateProjectBodySchema = z
   .strictObject({
     name: z.string().trim().min(1).max(100).optional(),

@@ -8,7 +8,7 @@ import { createOsvClient } from '@wafgap/osv';
 import type { AppDeps } from './api/app.js';
 import { loggerOptions } from './api/app.js';
 import { createClerkVerifier } from './auth/verify.js';
-import { loadApiConfig, loadWorkerConfig } from './config.js';
+import { loadApiConfig, loadWorkerConfig, usageLimits } from './config.js';
 import { createTokenCipher, decryptingTokenSource } from './crypto/index.js';
 import { createDb } from './db/client.js';
 import { createGitHubClient } from './github/client.js';
@@ -37,6 +37,7 @@ export function buildApiDeps(env: Record<string, string | undefined>): AppDeps {
     db,
     verifier: createClerkVerifier({ jwtKey: c.CLERK_JWT_KEY, issuer: c.CLERK_ISSUER, authorizedParties: c.CLERK_AUTHORIZED_PARTIES }),
     logger: loggerOptions(c.LOG_LEVEL),
+    limits: usageLimits(c),
     githubWebhookSecret: c.GITHUB_APP_WEBHOOK_SECRET,
     github,
     writes: c.QUEUE_URL ? { cipher: createTokenCipher(c), createCfClient, queue: sqsJobQueue(new SQSClient({}), c.QUEUE_URL) } : undefined,
