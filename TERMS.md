@@ -82,8 +82,8 @@ We may update these terms. We'll change the date at the top, and for material ch
 
 ## General
 
-- **Governing law.** These terms are governed by the laws of the State of [STATE], USA, without regard to its conflict-of-laws rules. Disputes will be heard in the state or federal courts located in [STATE], and you and we consent to their jurisdiction. Before filing a claim, please email us so we can try to resolve it informally.
+- **Governing law.** These terms are governed by the laws of the State of Florida, USA, without regard to its conflict-of-laws rules. Disputes will be heard in the state or federal courts located in Florida, and you and we consent to their jurisdiction. Before filing a claim, please email us so we can try to resolve it informally.
 - **Entire agreement.** These terms and the privacy policy are the whole agreement between you and us about the Service.
 - **Severability and waiver.** If part of these terms can't be enforced, the rest still applies. Not enforcing a part now doesn't waive it.
 - **Assignment.** You may not transfer these terms without our consent. We may transfer them to a successor who takes over the Service, such as a company we form to run it.
-- **Notices.** We'll contact you at the email address on your account. You can contact us at [privacy@wafgap.com](mailto:privacy@wafgap.com).
+- **Notices.** We'll contact you at the email address on your account. You can contact us at [legal@wafgap.com](mailto:legal@wafgap.com). For privacy requests, use [privacy@wafgap.com](mailto:privacy@wafgap.com).
