@@ -85,7 +85,7 @@ Goal: a Next.js app's route handlers become findings and get verdicts, like Expr
 - [x] One `discoverRoutes` entry point runs Express and Next.js discovery on every repo and tags each route with its framework (no per-project setting)
 - [x] `analysisFiles` follows tsconfig `paths` aliases (`@/lib/db`), so the LLM sees the helpers a route handler imports
 - [x] The prompt names the route's framework (`express` | `nextjs`; bump `PROMPT_VERSION`), carried on the `analyze_finding` job
-- [ ] Next.js routes in the demo target repo (one exposed, one handled) and in `eval:demo`
+- [x] Next.js routes in the demo target repo (one exposed, one handled) and in `eval:demo` (2026-12-18, prompt 2026-12-18.1: 55/55, all 11 cases stable, ≈$1.14)
 - [x] Landing FAQ and docs list Next.js as supported
 - [ ] Tell users when their repo isn't supported: blocked requests that matched no route (count from `attack_events`), and a deterministic framework guess from file names and manifests when few or no routes are found (`projects.discovery` jsonb), shown as a banner on the project page
 
