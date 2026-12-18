@@ -70,7 +70,7 @@ Create it at GitHub → Settings → Developer settings → GitHub Apps → New.
   - Issues: **Read and write**
 - [ ] Organization permissions: Members: **Read-only** (to check that whoever links an organization's installation is an admin of it; DECISIONS #51)
 - [ ] Subscribe to events: **Installation**, **Installation repositories**
-- [ ] "Where can this app be installed?": Any account (or only yours while developing)
+- [ ] "Where can this app be installed?": Any account (or only yours while developing). Organization installations link only for an admin of the org (DECISIONS #51)
 - [ ] Generate a private key (.pem) → store it as `GITHUB_APP_PRIVATE_KEY` (newline-escaped). **Never commit the .pem.**
 - [ ] Note the **Client ID** → `GITHUB_APP_CLIENT_ID` (the JWT issuer) and the app slug → `GITHUB_APP_SLUG`
 - [ ] Generate a **client secret** → `GITHUB_APP_CLIENT_SECRET`. Then `openssl rand -base64 32` → `GITHUB_STATE_SECRET`, and `GITHUB_OAUTH_REDIRECT_URL=http://localhost:3000/github/callback`. Set all of these or none (the linking routes stay off)
