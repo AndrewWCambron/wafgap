@@ -25,35 +25,41 @@ WAFGap also reads managed WAF rules that name a CVE or GHSA, and checks the vers
 
 ```mermaid
 flowchart LR
-  user([Browser]) -->|HTTPS| web["Next.js dashboard<br/>Vercel · Clerk"]
+  user([Browser]) -->|HTTPS| web["Next.js dashboard<br/>Vercel"]
+  user & web -.->|"sign-in, account deletion"| clerk["Clerk"]
   web -->|"server-side only, Clerk JWT"| cf["Cloudflare proxy + WAF<br/>api.wafgap.com"]
+  gh_hook([GitHub webhooks]) -->|HMAC-verified| cf
   cf --> apigw["API Gateway<br/>HTTP API"]
   apigw --> api["API Lambda<br/>Fastify"]
-  gh_hook([GitHub webhooks]) -->|HMAC-verified| apigw
   api --> db[("Supabase Postgres<br/>transaction pooler")]
   api -->|enqueue| sqs[["SQS queue + DLQ"]]
   sched["EventBridge Scheduler<br/>15 min · daily · weekly"] --> sqs
   sqs --> worker["Worker Lambda<br/>max 5 concurrent"]
+  worker -->|"fan-out jobs"| sqs
   worker --> db
-  worker -->|firewall events| cfgql["Cloudflare GraphQL API"]
-  worker -->|"read code, open issues"| ghapi["GitHub App API"]
-  worker -->|"one call per finding"| llm["LLM API"]
+  api -->|"token check"| cfgql["Cloudflare GraphQL API"]
+  worker -->|firewall events| cfgql
+  api -->|"link installs, check repo"| ghapi["GitHub API<br/>(GitHub App)"]
+  worker -->|"read code, open issues"| ghapi
+  worker -->|"one call per finding"| llm["Claude API<br/>keyless: AWS STS identity"]
   worker -->|vulnerability ranges| osv["OSV.dev"]
+  worker -->|"weekly email"| ses["Amazon SES"]
+  worker -->|"digest address, at send time"| clerk
   worker -.->|optional| slack["Slack webhook"]
-  api & worker -.-> kms["AWS KMS<br/>token encryption"]
+  api & worker -.-> kms["AWS KMS<br/>API encrypts · worker decrypts"]
   api & worker -.-> sm["Secrets Manager"]
 ```
 
 | Part | Folder | What it does |
 |---|---|---|
 | Dashboard | [`apps/web`](apps/web) | Next.js (App Router) on Vercel with Clerk. Calls the API only from the server; never touches the database or secrets. |
-| API and worker | [`services/backend`](services/backend) | Fastify API and an SQS-triggered worker, two AWS Lambda handlers in one package. Jobs: `tick`, `poll_project`, `analyze_finding`, `notify_finding`, `check_dependencies`, `digest`, `prune`. |
+| API and worker | [`services/backend`](services/backend) | Fastify API and an SQS-triggered worker, two AWS Lambda handlers in one package. Jobs: `tick`, `poll_project`, `analyze_finding`, `notify_finding`, `check_dependencies`, `digest`, `digest_project`, `digest_email`, `prune`. |
 | Analyzer | [`packages/analyzer`](packages/analyzer) | Pure, no I/O: attack classification, Express route discovery, route matching, the injection heuristic, prompt building and verdict validation. |
 | Cloudflare client | [`packages/cloudflare`](packages/cloudflare) | GraphQL queries, pagination and response schemas. |
 | OSV client | [`packages/osv`](packages/osv) | Vulnerability ID → affected packages and version ranges. |
 | Shared schemas | [`packages/shared`](packages/shared) | zod schemas for the API contract and the verdict, used by web and backend. |
 | Database | [`supabase/migrations`](supabase/migrations) | SQL migrations: the schema's source of truth. |
-| Infrastructure | [`infra`](infra) | AWS CDK: Lambdas, HTTP API, SQS, schedules, KMS, Secrets Manager, alarms and a budget. Serverless only, near-zero idle cost. |
+| Infrastructure | [`infra`](infra) | AWS CDK: Lambdas, HTTP API, SQS, schedules, KMS, Secrets Manager, SES, alarms and a budget. Serverless only, near-zero idle cost. |
 
 More: [Architecture](docs/ARCHITECTURE.md) · [Decisions](docs/DECISIONS.md) (each with the alternatives considered)
 
@@ -92,7 +98,7 @@ First-time setup (Clerk, a GitHub App, a Cloudflare token, the LLM key) and depl
 
 ## Status
 
-Working end to end in production: ingest, analysis, dependency exposure, dashboard, GitHub issues, Slack and the weekly digest. Launch polish is in progress; next are a privacy page, usage caps in the UI and an email digest. See the [roadmap](docs/ROADMAP.md).
+Working end to end in production: ingest, analysis, dependency exposure, dashboard, GitHub issues, Slack, the weekly digest (GitHub comment and email), usage caps in the UI, the privacy page and self-serve account deletion. Next, after launch: more frameworks than Express, dynamic replay against a staging URL, and more WAF providers. See the [roadmap](docs/ROADMAP.md).
 
 ## License
 

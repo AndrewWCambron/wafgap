@@ -122,7 +122,7 @@ You run these; Claude never runs `cdk deploy` (infra/CLAUDE.md).
 - [ ] Region **`us-east-1`** (next to the Supabase project), set by `region` in `deploy.config.json`, not by your profile. The organization's `AdvancedModeRegionRestriction` SCP used to deny regional services in us-east-1; its `UsEast1Partitional` statement was removed (2026-12-15). It still denies regions other than us-east-1, us-east-2 and us-west-2 (us-west-2 only for SSO and a few others). A new account's Lambda concurrency limit is 10 (raise it in Service Quotas, see Operations). AWS credentials on this machine (`aws login` or `aws configure sso`); `aws sts get-caller-identity` shows the right account
 - [ ] `cp infra/deploy.config.example.json infra/deploy.config.json` (git-ignored) and fill it in: alert email, `apiDomain` (`api.wafgap.com`), Clerk JWT public key / issuer / authorized parties (`https://app.wafgap.com`), GitHub App client ID, OAuth redirect URL (`https://app.wafgap.com/github/callback`). No secrets go in this file
 - [ ] Bootstrap CDK once: `pnpm --filter infra exec cdk bootstrap aws://<account-id>/us-east-1`
-- [ ] Review, then deploy: `pnpm --filter infra exec cdk diff`, then `pnpm --filter infra exec cdk deploy`. The stack creates the KMS key, the jobs queue + DLQ, the tick (15 min) and prune (daily) schedules, the API Lambda behind an HTTP API, the worker Lambda (SQS, at most 5 at once), one empty secret, 14-day log groups, an SNS alert topic and a $20/month budget. No VPC, nothing billed by the hour (≈ $2/month idle)
+- [ ] Review, then deploy: `pnpm --filter infra exec cdk diff`, then `pnpm --filter infra exec cdk deploy`. The stack creates the KMS key, the jobs queue + DLQ, the tick (15 min), prune (daily) and digest (Mondays 14:00 UTC) schedules, the API Lambda behind an HTTP API, the worker Lambda (SQS, at most 5 at once), one empty secret, 14-day log groups, an SNS alert topic and a $20/month budget. No VPC, nothing billed by the hour (≈ $2/month idle)
 - [ ] **During the first deploy** (with `apiDomain` set) it waits on the ACM certificate: in the ACM console, open the pending certificate and add its CNAME record in Cloudflare as **DNS only (grey cloud)**. The deploy continues once ACM sees it (a few minutes)
 - [ ] After the deploy: add `api.wafgap.com` in Cloudflare as a **proxied** CNAME to the `ApiDomainTarget` output, so the API sits behind Cloudflare (the execute-api URL is disabled, so this is the only way in). SSL/TLS mode **Full (strict)**
 - [ ] Confirm the SNS subscription email AWS sends (DLQ alarm). The budget emails need no confirmation
@@ -142,7 +142,7 @@ The deployed stack and the dashboard on `app.wafgap.com` need their own GitHub A
 - [ ] Update the AWS secret (§7, Secrets Manager → Edit → Plaintext): `GITHUB_APP_PRIVATE_KEY` (one line, `\n`), `GITHUB_APP_WEBHOOK_SECRET`, `GITHUB_APP_CLIENT_SECRET` from this app. `GITHUB_STATE_SECRET` can stay. Delete the downloaded .pem afterwards
 - [ ] Put this app's **Client ID** in `infra/deploy.config.json` (`github.appClientId`) and run `AWS_PROFILE=me pnpm --filter infra exec cdk deploy`: the deploy changes the Lambdas' configuration, so new instances start and read the new secret
 
-**8b. Vercel.**
+**Vercel.**
 - [ ] **Add New → Project →** import the repo. **Root Directory: `apps/web`** (keep "Include files outside the root directory" on: the app imports `packages/shared`). Vercel detects Next.js and pnpm. Settings → Build → **Node.js 24.x**
 - [ ] Environment variables (Production):
   - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`: the production instance's keys (§8d). Before launch the development keys from `apps/web/.env.local` worked too (up to 100 users)
@@ -152,7 +152,7 @@ The deployed stack and the dashboard on `app.wafgap.com` need their own GitHub A
 - [ ] Deploy. Then Settings → Domains → add `app.wafgap.com`. In Cloudflare add the record Vercel shows (a `CNAME` to Vercel) as **DNS only (grey cloud)**: a proxied record stops Vercel from verifying the domain and issuing its certificate. If you ever proxy it, follow Vercel's reverse-proxy requirements and never use Cloudflare's **Flexible** SSL mode (redirect loops)
 - [ ] Nothing to add in Clerk (see §3). The API only accepts sessions whose `azp` is `https://app.wafgap.com` (`clerk.authorizedParties` in `deploy.config.json`), so signing in on `wafgap.vercel.app` works in the browser but the API rejects it. Optionally redirect `wafgap.vercel.app` to `app.wafgap.com` (Settings → Domains → edit → Redirect to Another Domain)
 
-**8c. Smoke test.**
+**Smoke test.**
 - [ ] `curl -i https://api.wafgap.com/health` → `200 {"ok":true}` with a `cf-ray` header (the request went through Cloudflare)
 - [ ] Sign in at `https://app.wafgap.com`, create a project with a real Cloudflare token, connect GitHub (installs `wafgap`, then GitHub sign-in), pick the repo
 - [ ] GitHub → the app's settings → **Advanced → Recent Deliveries**: the `installation` delivery shows **200**. That proves the webhook HMAC works through API Gateway and Cloudflare (a wrong secret or a mangled body gives 401)
