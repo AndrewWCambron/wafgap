@@ -79,9 +79,18 @@ Launch tasks:
 - [x] Encrypt Slack webhook URLs at rest (KMS, bound to `{ purpose: 'slack-webhook', projectId }`; existing plaintext URLs dropped, owners re-enter them; DECISIONS #53)
 - [x] Terms of service (`TERMS.md`, also served at `/terms`; linked from the footer and under sign-up/sign-in) and privacy-policy additions: operator, international users, rights, children, visitor data (DECISIONS #54)
 
+## M8 — Next.js route discovery
+Goal: a Next.js app's route handlers become findings and get verdicts, like Express routes (DECISIONS #55).
+- [ ] `packages/analyzer`: `discoverNextRoutes` — App Router `route.{js,ts,…}` files (exported `GET`/`POST`/… functions, consts and `export { x as GET }`) and Pages Router `pages/api/**` (default export → `ALL`). Path from the file path: `[id]` → `:id`, `[...slug]` → `:slug/*`, `[[...slug]]` → `*`; drop `(group)` and `@slot` folders, skip `_private` folders. App roots found from `next.config.*`, so monorepos work. Literal `basePath` applied; anything non-literal is a warning
+- [ ] One `discoverRoutes` entry point runs Express and Next.js discovery on every repo and tags each route with its framework (no per-project setting)
+- [ ] `analysisFiles` follows tsconfig `paths` aliases (`@/lib/db`), so the LLM sees the helpers a route handler imports
+- [ ] The prompt names the route's framework (`express` | `nextjs`; bump `PROMPT_VERSION`), carried on the `analyze_finding` job
+- [ ] Next.js routes in the demo target repo (one exposed, one handled) and in `eval:demo`
+- [ ] Landing FAQ and docs list Next.js as supported
+
 ## Later (v2+)
 - Dynamic replay against a user-provided staging URL (needs SSRF protections first, see THREAT_MODEL T7)
-- FastAPI / Next.js route handlers / Django route discovery
+- FastAPI / Django route discovery
 - Bring-your-own LLM key, then Stripe
 - Additional WAF providers, in this order. When this starts, move Cloudflare specifics behind a provider interface first:
   1. AWS WAF: customer-enabled WAF logging + a cross-account read role (`GetSampledRequests` is too limited)
