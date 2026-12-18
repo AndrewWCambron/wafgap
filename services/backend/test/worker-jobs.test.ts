@@ -233,7 +233,7 @@ test('poll → routes from GitHub → findings → analyses queued → verdicts 
 
   const analyze = s.queue.jobs.filter((j) => j.type === 'analyze_finding');
   assert.equal(analyze.length, 2);
-  for (const j of analyze) assert.deepEqual(j.type === 'analyze_finding' && [j.commitSha, j.files], [SHA, ['src/routes/api.js', 'src/db.js']]);
+  for (const j of analyze) assert.deepEqual(j.type === 'analyze_finding' && [j.commitSha, j.files, j.framework], [SHA, ['src/routes/api.js', 'src/db.js'], 'express']);
   assert.ok(!JSON.stringify(s.queue.jobs).includes(TOKEN), 'jobs carry ids, never the token');
 
   await drain(s.run, s.queue, 'analyze_finding');
@@ -294,7 +294,7 @@ test('changed handler code → re-analysis; unchanged → none', async () => {
   const findingId = (await db.selectFrom('findings').select('id').where('project_id', '=', s.projectId).where('route_pattern', '=', '/api/search').executeTakeFirstOrThrow()).id;
   const changed = { ...REPO, 'src/db.js': 'export const db = { safe: true };\n' };
   const s2run = createJobRunner({ ...s.deps, repo: createRepoReader(fakeGitHub(changed, [])) });
-  const job: Job = { type: 'analyze_finding', projectId: s.projectId, findingId, scanId: (await db.selectFrom('scans').select('id').where('project_id', '=', s.projectId).executeTakeFirstOrThrow()).id, commitSha: SHA, files: ['src/routes/api.js', 'src/db.js'] };
+  const job: Job = { type: 'analyze_finding', projectId: s.projectId, findingId, scanId: (await db.selectFrom('scans').select('id').where('project_id', '=', s.projectId).executeTakeFirstOrThrow()).id, commitSha: SHA, files: ['src/routes/api.js', 'src/db.js'], framework: 'express' };
   await s.run(job);
   assert.equal(s.llmCalls.n, 2, 'same contents: skipped');
   await s2run(job);
@@ -311,7 +311,7 @@ test('SECURITY: daily caps are reserved before the LLM call, per project and glo
   // A forged second job for the other finding is refused by the reservation.
   const other = await db.selectFrom('findings').select('id').where('project_id', '=', s.projectId).where('verdict', 'is', null).executeTakeFirstOrThrow();
   const scanId = (await db.selectFrom('scans').select('id').where('project_id', '=', s.projectId).executeTakeFirstOrThrow()).id;
-  await s.run({ type: 'analyze_finding', projectId: s.projectId, findingId: other.id, scanId, commitSha: SHA, files: ['src/routes/api.js'] });
+  await s.run({ type: 'analyze_finding', projectId: s.projectId, findingId: other.id, scanId, commitSha: SHA, files: ['src/routes/api.js'], framework: 'express' });
   assert.equal(s.llmCalls.n, 1, 'per-project cap holds');
 
   // Global cap: today's total across all projects already at the limit → nothing runs.
@@ -321,7 +321,7 @@ test('SECURITY: daily caps are reserved before the LLM call, per project and glo
   assert.equal(g.queue.jobs.filter((j) => j.type === 'analyze_finding').length, 0);
   const gf = await db.selectFrom('findings').select('id').where('project_id', '=', g.projectId).executeTakeFirstOrThrow();
   const gs = (await db.selectFrom('scans').select('id').where('project_id', '=', g.projectId).executeTakeFirstOrThrow()).id;
-  await g.run({ type: 'analyze_finding', projectId: g.projectId, findingId: gf.id, scanId: gs, commitSha: SHA, files: ['src/routes/api.js'] });
+  await g.run({ type: 'analyze_finding', projectId: g.projectId, findingId: gf.id, scanId: gs, commitSha: SHA, files: ['src/routes/api.js'], framework: 'express' });
   assert.equal(g.llmCalls.n, 0, 'global cap holds');
 });
 
@@ -331,7 +331,7 @@ test("SECURITY: a job can't analyze another project's finding or charge another 
   await b.run({ type: 'poll_project', projectId: b.projectId });
   const bFinding = (await db.selectFrom('findings').select('id').where('project_id', '=', b.projectId).executeTakeFirstOrThrow()).id;
   const bScan = (await db.selectFrom('scans').select('id').where('project_id', '=', b.projectId).executeTakeFirstOrThrow()).id;
-  await a.run({ type: 'analyze_finding', projectId: a.projectId, findingId: bFinding, scanId: bScan, commitSha: SHA, files: ['src/routes/api.js'] });
+  await a.run({ type: 'analyze_finding', projectId: a.projectId, findingId: bFinding, scanId: bScan, commitSha: SHA, files: ['src/routes/api.js'], framework: 'express' });
   assert.equal(a.llmCalls.n, 0);
   assert.equal((await db.selectFrom('scans').select('analyses_run').where('id', '=', bScan).executeTakeFirstOrThrow()).analyses_run, 0);
 });
@@ -412,6 +412,24 @@ test('SQS batch: malformed messages dropped, failures reported per message, body
   assert.deepEqual(res, { batchItemFailures: [{ itemIdentifier: 'm4' }] });
   assert.deepEqual(ran, ['tick', 'prune']);
   assert.ok(!logs.join('\n').includes('SECRET'));
+});
+
+test('SQS batch: analyze_finding jobs queued before M8 (no framework) run as Express; unknown frameworks are dropped', async () => {
+  const frameworks: string[] = [];
+  const body = (extra: object) => JSON.stringify({ type: 'analyze_finding', projectId: randomUUID(), findingId: randomUUID(), scanId: randomUUID(), commitSha: SHA, files: ['app/x/route.ts'], ...extra });
+  const res = await handleSqsBatch(
+    [
+      { messageId: 'old', body: body({}) },
+      { messageId: 'next', body: body({ framework: 'nextjs' }) },
+      { messageId: 'bad', body: body({ framework: 'django' }) },
+    ],
+    async (job) => {
+      if (job.type === 'analyze_finding') frameworks.push(job.framework);
+    },
+    () => {},
+  );
+  assert.deepEqual(res, { batchItemFailures: [] });
+  assert.deepEqual(frameworks, ['express', 'nextjs']);
 });
 
 test('leftovers: findings skipped while analysis was off are analyzed on a later quiet poll; routes gone are noted once', async () => {

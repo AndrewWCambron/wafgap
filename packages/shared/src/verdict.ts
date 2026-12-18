@@ -17,6 +17,10 @@ export const ATTACK_CLASSES = [
 export const AttackClassSchema = z.enum(ATTACK_CLASSES);
 export type AttackClass = z.infer<typeof AttackClassSchema>;
 
+/** The framework a route was discovered in (DECISIONS #56). Named in the analysis prompt. */
+export const RouteFrameworkSchema = z.enum(['express', 'nextjs']);
+export type RouteFramework = z.infer<typeof RouteFrameworkSchema>;
+
 export const VerdictValueSchema = z.enum(['likely_exposed', 'likely_handled', 'unclear', 'not_applicable']);
 export type VerdictValue = z.infer<typeof VerdictValueSchema>;
 
@@ -59,4 +63,4 @@ export const LlmVerdictSchema = z.object({
 export type LlmVerdict = z.infer<typeof LlmVerdictSchema>;
 
 /** Bump this whenever the prompt or schema changes; stored on each finding. */
-export const PROMPT_VERSION = '2026-12-12.1';
+export const PROMPT_VERSION = '2026-12-18.1';

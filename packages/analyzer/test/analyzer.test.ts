@@ -172,3 +172,12 @@ test('validateVerdict downgrades bad evidence and malformed output', () => {
   const noEvidence = { ...good, evidence: [] };
   assert.equal(validateVerdict(noEvidence, files, false).verdict.confidence, 'low');
 });
+
+test('buildAnalysisPrompt names the route framework, and the system prompt says where each one reads input', () => {
+  const base = { routePattern: '/api/orders', method: 'GET', attackClass: 'sqli' as const, eventCount: 1, sampleEvents: [], files: [], nonce: 'n1' };
+  assert.match(buildAnalysisPrompt({ ...base, framework: 'nextjs' }).user, /^framework: nextjs$/m);
+  assert.match(buildAnalysisPrompt({ ...base, framework: 'express' }).user, /^framework: express$/m);
+  const { system } = buildAnalysisPrompt({ ...base, framework: 'nextjs' });
+  assert.match(system, /express: req\.query/);
+  assert.match(system, /nextjs \(route handlers, pages\/api\): request\.nextUrl\.searchParams/);
+});

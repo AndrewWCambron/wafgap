@@ -3,7 +3,9 @@
  * discovered in the user's repo (Express-style: /users/:id, /files/*).
  */
 
-export type RouteFramework = 'express' | 'nextjs';
+import type { RouteFramework } from '@wafgap/shared';
+
+export type { RouteFramework };
 
 export interface RouteDef {
   method: string; // 'GET' | 'POST' | ... | 'ALL'

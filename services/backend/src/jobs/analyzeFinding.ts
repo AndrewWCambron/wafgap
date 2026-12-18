@@ -82,7 +82,7 @@ export async function analyzeFinding(
     eventCount: finding.eventCount,
     sampleEvents: events,
     files,
-    framework: 'express',
+    framework: job.framework,
   });
   const heuristic = detectInjection(events.flatMap((e) => [e.path, e.query, e.userAgent, e.ruleDescription])) || detectInjectionInCode(files);
   const analysis = await deps.llm.analyze(prompt);
