@@ -98,7 +98,7 @@ First-time setup (Clerk, a GitHub App, a Cloudflare token, the LLM key) and depl
 
 ## Status
 
-Working end to end in production: ingest, analysis, dependency exposure, dashboard, GitHub issues, Slack, the weekly digest (GitHub comment and email), usage caps in the UI, the privacy page and self-serve account deletion. Next, after launch: more frameworks (FastAPI, Django), dynamic replay against a staging URL, and more WAF providers. See the [roadmap](docs/ROADMAP.md).
+Working end to end in production: ingest, analysis for Express and Next.js apps (with a notice when a repo's framework isn't supported), dependency exposure, dashboard, GitHub issues, Slack, the weekly digest (GitHub comment and email), usage caps in the UI, the privacy page and self-serve account deletion. Next, after launch: more frameworks (FastAPI, Django), dynamic replay against a staging URL, and more WAF providers. See the [roadmap](docs/ROADMAP.md).
 
 ## License
 
