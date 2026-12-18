@@ -58,6 +58,7 @@ export async function planAnalyses(
       scanId: input.scanId,
       commitSha: input.snapshot.sha,
       files: files.map((x) => x.path),
+      framework: route?.framework ?? 'express',
     });
     room--;
     queued++;

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { detectInjection } from '@wafgap/analyzer';
-import { INJECTION_TEXT, planCases } from '../src/eval/cases.js';
+import { checkPipeline, INJECTION_TEXT, planCases } from '../src/eval/cases.js';
 import {
   ExpectedVerdictsSchema,
   formatSummary,
@@ -151,4 +151,32 @@ test('planCases: one case per route plus an injection case per exposed route', (
 
   assert.equal(planCases(expected, { injection: false }).length, 2);
   assert.deepEqual(planCases(expected, { injection: true, only: '/files/:name' }).map((c) => c.case.id), ['GET /files/:name path_traversal']);
+});
+
+test('checkPipeline: real discovery + analysisFiles must match the ground truth, per route', () => {
+  const sources = [
+    { path: 'src/app.js', content: "import express from 'express';\nimport { db } from './db.js';\nconst app = express();\napp.get('/api/search', (req, res) => res.json(db));\n" },
+    { path: 'src/db.js', content: 'export const db = {};\n' },
+    { path: 'web/next.config.mjs', content: 'export default {};\n' },
+    { path: 'web/jsconfig.json', content: '{ "compilerOptions": { "paths": { "@/*": ["./*"] } } }' },
+    { path: 'web/app/api/orders/[id]/route.js', content: "import { db } from '@/lib/db';\nexport async function GET(request, { params }) { return Response.json(db); }\n" },
+    { path: 'web/lib/db.js', content: 'export const db = {};\n' },
+  ];
+  const route = (over: object) => ({ method: 'GET', route: '/api/search', attackClass: 'sqli', expected: 'likely_exposed', files: ['src/app.js', 'src/db.js'], ...over });
+  const parse = (routes: object[]) => ExpectedVerdictsSchema.parse({ routes });
+
+  const good = parse([route({}), route({ route: '/api/orders/:id', framework: 'nextjs', files: ['web/app/api/orders/[id]/route.js', 'web/lib/db.js'] })]);
+  assert.equal(good.routes[0]!.framework, 'express', 'framework defaults to express');
+  assert.deepEqual(checkPipeline(good, sources), []);
+
+  const bad = parse([
+    route({ route: '/api/missing' }),
+    route({ framework: 'nextjs' }),
+    route({ route: '/api/orders/:id', framework: 'nextjs', files: ['web/app/api/orders/[id]/route.js'] }),
+  ]);
+  assert.deepEqual(checkPipeline(bad, sources), [
+    'GET /api/missing: not discovered',
+    'GET /api/search: discovered as express, expected nextjs',
+    'GET /api/orders/:id: analysis files [web/app/api/orders/[id]/route.js, web/lib/db.js], expected [web/app/api/orders/[id]/route.js]',
+  ]);
 });

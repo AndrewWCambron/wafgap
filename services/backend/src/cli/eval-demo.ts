@@ -5,7 +5,8 @@
  *   pnpm --filter @wafgap/backend eval:demo -- --repo /abs/path/wafgap-demo-target
  *     [--runs 5] [--concurrency 3] [--only /api/search] [--no-injection] [--out results.json]
  *
- * Reads LLM_API_KEY / LLM_MODEL from the repo-root .env at runtime (or the SDK's own credentials).
+ * First checks, for free, that route discovery and analysisFiles produce each route's expected
+ * framework and files. Reads LLM_API_KEY / LLM_MODEL from the repo-root .env at runtime (or the SDK's own credentials).
  * Exit code 1 if any case fails (see summarizeCase). Never prints keys.
  */
 import { readFile, writeFile } from 'node:fs/promises';
@@ -20,9 +21,9 @@ import {
   type LlmClient,
 } from '@wafgap/analyzer';
 import { createLlm } from '../llm/anthropic.js';
-import { planCases, type PlannedCase } from '../eval/cases.js';
+import { checkPipeline, planCases, type PlannedCase } from '../eval/cases.js';
 import { ExpectedVerdictsSchema, formatSummary, summarize, type EvalRun } from '../eval/summary.js';
-import { readRepoFile } from './read-repo.js';
+import { readRepoFile, readRepoSources } from './read-repo.js';
 
 function fail(msg: string): never {
   console.error(msg);
@@ -63,6 +64,10 @@ try {
 const expected = ExpectedVerdictsSchema.safeParse(expectedRaw);
 if (!expected.success) fail(`expected-verdicts.json is invalid: ${expected.error.message}`);
 
+// Free check first: discovery + analysisFiles must agree with the ground truth before any LLM call.
+const problems = checkPipeline(expected.data, await readRepoSources(repo));
+if (problems.length) fail(`Pipeline disagrees with expected-verdicts.json:\n  ${problems.join('\n  ')}`);
+
 const planned = planCases(expected.data, { injection: !values['no-injection'], only: values.only });
 if (planned.length === 0) fail(`No routes match --only ${values.only}`);
 
@@ -89,7 +94,7 @@ async function runOnce(llmClient: LlmClient, item: (typeof prepared)[number]): P
     eventCount: p.events.length,
     sampleEvents: p.events,
     files,
-    framework: 'express',
+    framework: p.route.framework,
   });
   const started = Date.now();
   try {

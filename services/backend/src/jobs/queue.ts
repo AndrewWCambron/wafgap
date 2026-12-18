@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { MAX_FILES } from '@wafgap/analyzer';
+import { RouteFrameworkSchema } from '@wafgap/shared';
 import { isSafeRepoPath } from '../github/paths.js';
 
 export const JobSchema = z.discriminatedUnion('type', [
@@ -24,6 +25,8 @@ export const JobSchema = z.discriminatedUnion('type', [
     scanId: z.uuid(),
     commitSha: z.string().regex(/^[0-9a-f]{40}$/),
     files: z.array(z.string().max(1024).refine(isSafeRepoPath, 'unsafe path')).min(1).max(MAX_FILES),
+    /** The route's framework, for the prompt. Jobs queued before M8 have none: Express. */
+    framework: RouteFrameworkSchema.default('express'),
   }),
   /** M6: make the finding's GitHub Issue match it (create, update, close, reopen). */
   z.strictObject({ type: z.literal('notify_finding'), projectId: z.uuid(), findingId: z.uuid() }),

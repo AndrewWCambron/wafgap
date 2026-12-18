@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { PROMPT_VERSION, type AttackClass } from '@wafgap/shared';
+import { PROMPT_VERSION, type AttackClass, type RouteFramework } from '@wafgap/shared';
 
 export interface PromptEvent {
   method: string | null;
@@ -24,7 +24,7 @@ export interface BuildPromptInput {
   sampleEvents: PromptEvent[];
   /** The handler file first, then directly imported helpers (max MAX_FILES). */
   files: PromptFile[];
-  framework: 'express';
+  framework: RouteFramework;
   /** Injected for tests; random in production. */
   nonce?: string;
 }
@@ -44,6 +44,10 @@ ITSELF would withstand this attack class if the WAF were removed.
 HOW TO DECIDE
 - Trace attacker-controlled input (path params, query string, headers, body) through the code to dangerous sinks
   (SQL queries, HTML output, filesystem paths, shell commands, outbound HTTP requests, template rendering, deserializers).
+- Where that input comes from depends on the framework named in ROUTE UNDER REVIEW:
+  express: req.query, req.params, req.body, req.headers, req.cookies.
+  nextjs (route handlers, pages/api): request.nextUrl.searchParams or new URL(request.url).searchParams, the awaited
+  params argument, request.json() / formData() / text(), headers(), cookies(); in pages/api, req.query and req.body.
 - likely_exposed: input plausibly reaches a sink for THIS attack class without adequate neutralization.
 - likely_handled: the code clearly neutralizes this attack class (parameterized queries/ORM, framework auto-escaping,
   strict allowlist validation, path normalization plus base-dir checks, no shell use, and so on).

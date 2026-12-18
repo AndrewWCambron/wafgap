@@ -2,7 +2,7 @@
  * Pure tallying and formatting for the demo eval (`eval:demo`). No I/O.
  */
 import { z } from 'zod';
-import { AttackClassSchema, VerdictValueSchema, type AttackClass, type VerdictValue } from '@wafgap/shared';
+import { AttackClassSchema, RouteFrameworkSchema, VerdictValueSchema, type AttackClass, type VerdictValue } from '@wafgap/shared';
 
 /** `expected-verdicts.json` in the demo repo. */
 export const ExpectedVerdictsSchema = z.object({
@@ -14,6 +14,7 @@ export const ExpectedVerdictsSchema = z.object({
         attackClass: AttackClassSchema,
         expected: VerdictValueSchema,
         files: z.array(z.string().min(1)).min(1).max(4),
+        framework: RouteFrameworkSchema.default('express'),
         query: z.string().optional(),
         path: z.string().startsWith('/').optional(),
       }),

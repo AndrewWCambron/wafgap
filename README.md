@@ -6,7 +6,7 @@ WAFGap reads the attacks Cloudflare's WAF blocked on your site, finds the route 
 
 **Why:** about half of surveyed organizations rely on a WAF to cover known flaws: 14% use it instead of patching and 36% as a temporary safeguard ([Dark Reading, 2022](https://www.darkreading.com/cyberattacks-data-breaches/half-of-orgs-use-web-application-firewalls-to-paper-over-flaws)). A WAF rule can be bypassed, changed or skipped. WAFGap shows which endpoints depend on it, so you can fix the code behind them.
 
-**Try it:** [app.wafgap.com](https://app.wafgap.com). Today it supports **Express (Node.js) apps behind Cloudflare, with the code on GitHub**.
+**Try it:** [app.wafgap.com](https://app.wafgap.com). Today it supports **Express and Next.js apps behind Cloudflare, with the code on GitHub**.
 
 [![Demo: a likely exposed SQL injection finding, its analysis, the GitHub issue WAFGap opened, and the issue closing when the finding is marked fixed](apps/web/public/demo-poster.png)](apps/web/public/demo.mp4)
 
@@ -15,7 +15,7 @@ WAFGap reads the attacks Cloudflare's WAF blocked on your site, finds the route 
 ## How it works
 
 1. **Read blocked attacks.** Every 15 minutes, WAFGap polls Cloudflare's firewall events through the GraphQL Analytics API: path, query, method, rule and attack type. It never requests client IPs, and request bodies aren't in these events.
-2. **Group them by route.** Events are matched to the Express routes found in your repo (parsed statically, never executed) and grouped into **findings**: route × method × attack class. This is plain code, so counts are exact and an attacker can't steer it.
+2. **Group them by route.** Events are matched to the Express routes and Next.js route handlers found in your repo (parsed statically, never executed) and grouped into **findings**: route × method × attack class. This is plain code, so counts are exact and an attacker can't steer it.
 3. **Review the code once.** For each finding, an LLM reads the handler file and up to three local files it imports, plus sanitized attack metadata, and returns a schema-checked verdict with reasoning, a suggested fix and code references. It re-runs only when those files change, within daily caps.
 4. **Tell you.** One GitHub issue per likely exposed finding (private repos only), closed or reopened as you triage it in the dashboard. Also an optional Slack message and a weekly digest comment. Raw blocked counts are always shown next to the verdict.
 
@@ -54,7 +54,7 @@ flowchart LR
 |---|---|---|
 | Dashboard | [`apps/web`](apps/web) | Next.js (App Router) on Vercel with Clerk. Calls the API only from the server; never touches the database or secrets. |
 | API and worker | [`services/backend`](services/backend) | Fastify API and an SQS-triggered worker, two AWS Lambda handlers in one package. Jobs: `tick`, `poll_project`, `analyze_finding`, `notify_finding`, `check_dependencies`, `digest`, `digest_project`, `digest_email`, `prune`. |
-| Analyzer | [`packages/analyzer`](packages/analyzer) | Pure, no I/O: attack classification, Express route discovery, route matching, the injection heuristic, prompt building and verdict validation. |
+| Analyzer | [`packages/analyzer`](packages/analyzer) | Pure, no I/O: attack classification, Express and Next.js route discovery, route matching, the injection heuristic, prompt building and verdict validation. |
 | Cloudflare client | [`packages/cloudflare`](packages/cloudflare) | GraphQL queries, pagination and response schemas. |
 | OSV client | [`packages/osv`](packages/osv) | Vulnerability ID → affected packages and version ranges. |
 | Shared schemas | [`packages/shared`](packages/shared) | zod schemas for the API contract and the verdict, used by web and backend. |
@@ -98,7 +98,7 @@ First-time setup (Clerk, a GitHub App, a Cloudflare token, the LLM key) and depl
 
 ## Status
 
-Working end to end in production: ingest, analysis, dependency exposure, dashboard, GitHub issues, Slack, the weekly digest (GitHub comment and email), usage caps in the UI, the privacy page and self-serve account deletion. Next, after launch: more frameworks than Express, dynamic replay against a staging URL, and more WAF providers. See the [roadmap](docs/ROADMAP.md).
+Working end to end in production: ingest, analysis, dependency exposure, dashboard, GitHub issues, Slack, the weekly digest (GitHub comment and email), usage caps in the UI, the privacy page and self-serve account deletion. Next, after launch: more frameworks (FastAPI, Django), dynamic replay against a staging URL, and more WAF providers. See the [roadmap](docs/ROADMAP.md).
 
 ## License
 

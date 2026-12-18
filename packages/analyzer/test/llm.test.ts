@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type Anthropic from '@anthropic-ai/sdk';
@@ -9,6 +10,7 @@ import {
   validateVerdict,
   DEFAULT_ANTHROPIC_MODEL,
   REFUSAL_FALLBACK_BETA,
+  SYSTEM_PROMPT,
   type AnthropicMessagesClient,
   type BuiltPrompt,
 } from '../src/index.js';
@@ -162,6 +164,9 @@ test('analyze only accepts a BuiltPrompt (type-level)', () => {
   void (() => llm.analyze('free text'));
 });
 
-test('PROMPT_VERSION was bumped for the structured-output prompt', () => {
-  assert.equal(PROMPT_VERSION, '2026-12-12.1');
+test('PROMPT_VERSION is bumped whenever SYSTEM_PROMPT changes', () => {
+  // Changed SYSTEM_PROMPT? Bump PROMPT_VERSION (packages/shared/src/verdict.ts), then update both values here.
+  // 2026-12-18.1: framework-specific input sources (express / nextjs), M8.
+  assert.equal(PROMPT_VERSION, '2026-12-18.1');
+  assert.equal(createHash('sha256').update(SYSTEM_PROMPT).digest('hex'), 'f99de4d9d0d919101e0ad24829eecbf0551d769c711bf056a26557f1c931f80a');
 });

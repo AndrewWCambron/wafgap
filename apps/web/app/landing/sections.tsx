@@ -33,7 +33,7 @@ export function Hero() {
             <button className={plainButton}>Sign in</button>
           </SignInButton>
         </div>
-        <p className="text-sm text-zinc-500">For Express (Node.js) apps behind Cloudflare, with the code on GitHub.</p>
+        <p className="text-sm text-zinc-500">For Express and Next.js apps behind Cloudflare, with the code on GitHub.</p>
       </div>
       <ExampleFinding />
     </section>
@@ -175,7 +175,7 @@ const FAQ = [
   { q: "Does WAFGap replace my WAF?", a: "No. Keep the WAF. WAFGap tells you which endpoints depend on it, so you can fix the code behind them." },
   { q: "Can it see my traffic?", a: "Only what Cloudflare's firewall events include for blocked requests: path, query string, method, user agent, rule and attack type. Not bodies, not client IPs, not allowed traffic." },
   { q: "What does likely exposed mean?", a: "The code behind the route doesn't appear to defend against that attack, so it would reach vulnerable code if the WAF missed it. It's a judgement from reading the code, not a test against your app, so it can be wrong. Mark it as a false positive and it's closed." },
-  { q: "Which frameworks does it support?", a: "Express (Node.js) apps today, with the code in a GitHub repo and the site behind Cloudflare. Next.js route handlers, FastAPI and Django are planned." },
+  { q: "Which frameworks does it support?", a: "Express and Next.js apps today (Next.js route handlers in app/ and API routes in pages/api), with the code in a GitHub repo and the site behind Cloudflare. FastAPI and Django are planned." },
   { q: "What is sent to the LLM?", a: "For each finding: the handler's file and the local files it imports (at most four), plus the attack type and sanitized request metadata. Never your Cloudflare token." },
 ];
 
