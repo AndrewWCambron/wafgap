@@ -39,15 +39,21 @@ v1 is **static analysis only** (the LLM reads code). v2 adds **dynamic replay** 
                       │ enqueue scans     └───────────────────────────┘
                       ▼                                ▲
  EventBridge ──tick──▶ SQS queue ──▶ Worker Lambda ────┘
- Scheduler            (+ DLQ)        (max 5 concurrent)
- (15 min / daily)                     │  │  │
-                                      │  │  └──▶ LLM API (verdicts)
-                                      │  └─────▶ GitHub App API (read code, open issues)
-                                      └────────▶ Cloudflare GraphQL API (firewall events)
+ Scheduler            (+ DLQ)        (max 5 concurrent; also enqueues fan-out jobs)
+ (15 min tick,                        │
+  daily prune,                        ├──▶ Cloudflare GraphQL API (firewall events)
+  weekly digest)                      ├──▶ GitHub App API (read code, open issues, digest comments)
+                                      ├──▶ Claude API (verdicts; keyless via AWS STS, DECISIONS #50)
+                                      ├──▶ OSV.dev (vulnerability ranges)
+                                      ├──▶ Amazon SES + Clerk API (weekly email; address read at send time)
+                                      └ ─▶ Slack webhook (optional)
 
+ GitHub webhooks arrive at api.wafgap.com too: Cloudflare → API Gateway → API Lambda (HMAC-verified).
+ The API Lambda also calls GitHub (installation linking, repo access check on POST /projects) and
+ Cloudflare GraphQL (token check on POST /projects and /cloudflare/check).
  No VPC and no NAT: Lambdas reach the internet directly.
- AWS KMS: encrypts/decrypts Cloudflare API tokens (direct Encrypt/Decrypt, project-bound encryption context; DECISIONS #31).
- AWS Secrets Manager: DB URL, GitHub App private key, LLM key, Clerk secret (read once per Lambda instance).
+ AWS KMS: the API encrypts and only the worker decrypts Cloudflare API tokens (direct Encrypt/Decrypt, project-bound encryption context; DECISIONS #31).
+ AWS Secrets Manager: one JSON secret (DB URL, GitHub App private key, webhook, client and state secrets, Clerk secret, email unsubscribe secret; LLM key only without keyless access), read once per Lambda instance (DECISIONS #41).
 ```
 
 ## Components
@@ -58,10 +64,11 @@ v1 is **static analysis only** (the LLM reads code). v2 adds **dynamic replay** 
 | `services/backend` (api) | AWS Lambda + API Gateway HTTP API at `api.wafgap.com` | REST API (Fastify via `@fastify/aws-lambda`). Verifies Clerk JWTs, enforces project ownership, encrypts tokens via KMS, enqueues scans. |
 | `services/backend` (worker) | AWS Lambda, SQS-triggered | Processes SQS jobs: `tick`, `poll_project`, `analyze_finding`, `notify_finding`, `check_dependencies`, `prune`, `digest`, `digest_project`, `digest_email`. The SQS event source's max concurrency (5) bounds DB connections and LLM spend rate. |
 | `packages/cloudflare` | library | GraphQL queries, pagination, response schemas. |
-| `packages/analyzer` | library | Attack classification, route matching, sanitization, LLM prompt building, verdict validation. Pure functions where possible. |
+| `packages/osv` | library | OSV.dev client: vulnerability ID → affected packages and version ranges (aliases one hop), in-memory cache. |
+| `packages/analyzer` | library | Attack classification, Express route discovery, route matching, sanitization, LLM prompt building, verdict validation, lockfile parsing. Pure functions where possible. |
 | `packages/shared` | library | Zod schemas and types shared by web and backend (API contracts, verdict schema). |
 | `supabase/migrations` | SQL | **Source of truth** for the database schema. |
-| `infra` | AWS CDK (TypeScript) | Lambdas, HTTP API, SQS + DLQ, EventBridge Scheduler, KMS key, Secrets, IAM, budget alarm. |
+| `infra` | AWS CDK (TypeScript) | Lambdas, HTTP API, SQS + DLQ, EventBridge Scheduler, KMS key, Secrets, SES (email digest), IAM, DLQ alarm, budget. |
 
 ## Domains and self-scan
 
@@ -81,7 +88,7 @@ Free-plan users mostly see managed-rule CVE events: the Free Managed Ruleset tar
 ## Finding types
 
 1. **Code exposure** (current design): route × method × attack class. The LLM reads the route handler's code and judges whether it would handle the attack without the WAF.
-2. **Dependency exposure** (M2.5): a managed rule that names a CVE or GHSA ID (`extractVulnIds`) → look up the affected package versions (`@wafgap/osv`: `GET /v1/vulns/{id}`, then its `aliases` one hop, because a CVE record usually carries only git ranges and the package ranges live in its GHSA record; "not found" means closed-source, so no dependency exposure) → compare with the versions in the repo's lockfiles (`parseLockfile`: package-lock v1–v3, pnpm-lock v6/v9, yarn v1 and berry; `findExposures` evaluates OSV ranges with our own semver ordering, npm ecosystem only, and reports the smallest fixed version on the installed release line) → "The WAF is your only protection; upgrade X to Y". Fully deterministic, no LLM. Stored in `dependency_findings`, one row per (project, CVE/GHSA ID), separate from `findings`. `poll_project` creates and counts them from managed-rule events only (custom rule names are user text); an event naming two IDs counts toward both; `rule_ids` records which rules named the ID, and its events are listed with `rule_id = any(rule_ids)`. `summarizeDependencyCheck` turns the OSV lookup + lockfiles into `exposure`: `exposed`, `not_exposed`, `not_in_osv`, `no_npm_packages`, `no_lockfile` or `error`. A finding is re-checked when never checked, when its OSV data is older than 24 h, or when the default branch has a new commit. The check job (lockfiles from GitHub) arrives with the GitHub App in M3; locally, `dev:deps --project` runs it on a checkout.
+2. **Dependency exposure** (M2.5): a managed rule that names a CVE or GHSA ID (`extractVulnIds`) → look up the affected package versions (`@wafgap/osv`: `GET /v1/vulns/{id}`, then its `aliases` one hop, because a CVE record usually carries only git ranges and the package ranges live in its GHSA record; "not found" means closed-source, so no dependency exposure) → compare with the versions in the repo's lockfiles (`parseLockfile`: package-lock v1–v3, pnpm-lock v6/v9, yarn v1 and berry; `findExposures` evaluates OSV ranges with our own semver ordering, npm ecosystem only, and reports the smallest fixed version on the installed release line) → "The WAF is your only protection; upgrade X to Y". Fully deterministic, no LLM. Stored in `dependency_findings`, one row per (project, CVE/GHSA ID), separate from `findings`. `poll_project` creates and counts them from managed-rule events only (custom rule names are user text); an event naming two IDs counts toward both; `rule_ids` records which rules named the ID, and its events are listed with `rule_id = any(rule_ids)`. `summarizeDependencyCheck` turns the OSV lookup + lockfiles into `exposure`: `exposed`, `not_exposed`, `not_in_osv`, `no_npm_packages`, `no_lockfile` or `error`. A finding is re-checked when never checked, when its OSV data is older than 24 h, or when the default branch has a new commit. `check_dependencies` reads the lockfiles from GitHub; locally, `dev:deps --project` runs it on a checkout.
 
 ## Job flow
 
@@ -136,9 +143,9 @@ analyze_finding(project_id, finding_id, scan_id, commit_sha, files)
   4. Build the prompt (sanitized sample events + numbered code). Call the LLM (no tools) with
      structured outputs that return the verdict JSON. Add token usage to the scan row.
   5. Validate the verdict (acceptAnalysis → validateVerdict). On failure: verdict = 'unclear'.
-  6. Save the verdict, model, prompt_version, commit SHA and file fingerprint. (M6: enqueue
-     If issues are on or a Slack webhook is set, and the verdict is likely_exposed or the
-     finding already has an issue or a Slack post: enqueue notify_finding.)
+  6. Save the verdict, model, prompt_version, commit SHA and file fingerprint. If issues are
+     on or a Slack webhook is set, and the verdict is likely_exposed or the finding already
+     has an issue or a Slack post: enqueue notify_finding.
 
 check_dependencies(project_id)
   Read the lockfiles at HEAD; for each dependency finding not checked at this commit (or
@@ -246,7 +253,7 @@ Request and response schemas live in `packages/shared/src/api.ts`; handlers pars
 
 **`POST /projects`** (body: the line above plus `githubInstallationId`; a strict union on `provider`). Checks, cheapest first, before anything is written: the per-user limit (10, DECISIONS #35), the installation is the user's and not suspended (404 / 400), the installation can access the repo (`GET /repos/{repo}` with a token limited to that repo and `metadata: read`; the default branch is stored from it), and the Cloudflare token can read the zone's firewall analytics (the zone-settings query: a rejected token, an unreadable zone and a plan without firewall analytics are separate 400s; Cloudflare outages are 502). Then the project id is generated, the token is encrypted bound to it, and the row is inserted with the user row locked (limit) and the unique key (duplicate → 409). The token goes only to Cloudflare and the cipher. **Limit:** an analytics-only token can't list the zone's hostnames, so hostnames aren't verified against the zone; a token only reads zones its owner controls, and ingest drops other hosts, so a typo only means no events.
 
-**`POST /projects/:id/scans`** → 202 with a `queued` manual scan, and enqueues `poll_project { projectId, scanId }` (ids only). 429 with `Retry-After` while a scan is queued or running (one stuck for over 15 min stops counting) or within 10 min of the last manual scan; the check and insert run with the project row locked. `poll_project` claims the scan (`queued` → `running`) or does nothing. The queue is a `JobQueue` interface: SQS in M5; `dev:api` runs jobs in-process (without routes until route discovery from GitHub lands with the worker jobs).
+**`POST /projects/:id/scans`** → 202 with a `queued` manual scan, and enqueues `poll_project { projectId, scanId }` (ids only). 429 with `Retry-After` while a scan is queued or running (one stuck for over 15 min stops counting) or within 10 min of the last manual scan; the check and insert run with the project row locked. `poll_project` claims the scan (`queued` → `running`) or does nothing. The queue is a `JobQueue` interface: SQS in production; `dev:api` runs jobs in-process (routes are read from GitHub when the GitHub App variables are set).
 
 `provider` + a provider-specific object: the body is a discriminated union on `provider` (only `cloudflare` today), so another WAF can be added without breaking clients (DECISIONS #29). In the DB, `projects.provider`, `credential_ciphertext`/`credential_key_id` and `attack_events.request_id` are provider-neutral; `cf_zone_id` stays Cloudflare-specific.
 

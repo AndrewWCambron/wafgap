@@ -7,8 +7,8 @@ WAFGap stores third-party credentials and reads customers' source code, so it is
 | Asset | Where | Protection |
 |---|---|---|
 | Cloudflare API tokens | `projects.credential_ciphertext` (+ `credential_key_id`) | AWS KMS `Encrypt`/`Decrypt` with our key ARN and the encryption context `{ purpose: 'waf-credential', projectId }`, so a ciphertext only decrypts for its own project (locally: AES-256-GCM with the same binding, refused in production). Plaintext exists only in worker/API memory. Never logged, never returned by the API. Users are told to create a token with **Zone → Analytics → Read** on one zone only. |
-| GitHub access | GitHub App installation | No stored user tokens. Short-lived installation tokens are minted per job. App permissions: Contents read, Metadata read, Issues read/write. |
-| Customer source code | In memory only | Only the matched handler file(s) are fetched, sent to the LLM, then discarded. Not persisted, except `code_refs` (file path + line numbers + short excerpt ≤ 20 lines). |
+| GitHub access | GitHub App installation | No stored user tokens. Short-lived installation tokens are minted per job. App permissions: Contents read, Metadata read, Issues read/write; organization Members read (only to check org admins when linking, DECISIONS #51). |
+| Customer source code | In memory only | Route discovery reads the repo's source files (at most 300 files / 8 MB per commit, parsed statically, cached per commit in the Lambda instance) and lockfiles. Only the matched handler file plus up to three local files it imports are sent to the LLM. Everything is discarded after the job. Not persisted, except `code_refs` (file path + line numbers + short excerpt ≤ 20 lines). |
 | Attack events | `attack_events` | No client IPs. Query strings truncated to 2 KB. Pruned after 30 days. |
 | Database | Supabase | Data API disabled; RLS enabled with no policies, as a second layer. Only the backend connects, with credentials stored in AWS Secrets Manager. |
 
@@ -30,8 +30,8 @@ Attackers control the paths, query strings and user agents we send to the LLM. A
 ### T2 — Cost exhaustion
 An attacker floods a customer's zone to inflate our LLM spend.
 - LLM calls happen per finding, not per event.
-- Re-analysis happens only when the handler's file SHA changes.
-- Each project has a daily cap (`MAX_ANALYSES_PER_PROJECT_PER_DAY`, default 20), plus a global daily cap.
+- Re-analysis happens only when the fingerprint (SHA-256 of the paths and contents) of the files sent changes: the handler and its local imports (DECISIONS #40).
+- Each project has a daily cap (`MAX_ANALYSES_PER_PROJECT_PER_DAY`, default 20), plus a global daily cap (`MAX_ANALYSES_GLOBAL_PER_DAY`, default 500).
 - Each project has a cap on distinct findings. Over the cap, new findings get `verdict = 'unclear'` with reason `cap_reached`.
 
 ### T3 — Cross-tenant access (IDOR)
