@@ -122,11 +122,17 @@ poll_project(project_id)
      (check_note 'cap_reached').
      Routes come from the repo at HEAD of the default branch, read through the GitHub App
      only when a page has events (a quiet project costs no GitHub requests): at most 300
-     source files / 8 MB per commit, cached per commit in the instance (DECISIONS #40).
+     source files / 8 MB per commit plus up to 20 tsconfig/jsconfig files, cached per commit
+     in the instance (DECISIONS #40). discoverRoutes runs Express and Next.js discovery and
+     tags each route with its framework (DECISIONS #55, #56). The result is summarized in
+     projects.discovery (commit, routes per framework); only when no routes were found, up to
+     10 dependency manifests are read and detectFrameworks names the framework for the
+     project page's notice (DECISIONS #57). Best effort: never fails the poll.
   6. For the findings this run touched, plus up to 20 leftovers never analyzed (skipped
      while the day's cap was full; only when there is room today), in event-count order: pick the files to send
-     (analysisFiles: the handler file, then the local files it imports, max 4). Enqueue
-     analyze_finding(project, finding, scan, commit, files) unless the finding is capped,
+     (analysisFiles: the handler file, then the local files it imports, relative or through
+     tsconfig/jsconfig `paths` aliases such as `@/lib/db`, max 4). Enqueue
+     analyze_finding(project, finding, scan, commit, files, framework) unless the finding is capped,
      its route isn't in the repo (noted 'route_not_in_repo', not retried as a leftover), or it was already analyzed with the same files and
      contents (fingerprint). Stop at today's remaining cap.
   7. Notify sweep: up to 10 open likely_exposed findings missing an issue (issues on, GitHub
@@ -135,12 +141,13 @@ poll_project(project_id)
      before M6.
      If dependency findings were touched, enqueue check_dependencies(project).
 
-analyze_finding(project_id, finding_id, scan_id, commit_sha, files)
+analyze_finding(project_id, finding_id, scan_id, commit_sha, files, framework)
   1. Load the finding through its project (another project's finding id finds nothing).
   2. Read the files at that commit. Handler gone → analysis_note 'handler_not_found'.
      Same fingerprint as the stored analysis → stop (a replay does nothing).
   3. Reserve one analysis on the scan row (both daily caps, DECISIONS #39). No room → stop.
-  4. Build the prompt (sanitized sample events + numbered code). Call the LLM (no tools) with
+  4. Build the prompt (the route's framework, sanitized sample events + numbered code; jobs
+     queued without a framework are Express). Call the LLM (no tools) with
      structured outputs that return the verdict JSON. Add token usage to the scan row.
   5. Validate the verdict (acceptAnalysis → validateVerdict). On failure: verdict = 'unclear'.
   6. Save the verdict, model, prompt_version, commit SHA and file fingerprint. If issues are
