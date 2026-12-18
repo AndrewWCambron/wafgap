@@ -219,6 +219,9 @@ export function LandingFooter() {
       <Link href="/privacy" className="hover:text-zinc-900">
         Privacy
       </Link>
+      <Link href="/terms" className="hover:text-zinc-900">
+        Terms
+      </Link>
     </footer>
   );
 }

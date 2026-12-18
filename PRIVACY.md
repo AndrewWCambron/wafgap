@@ -2,9 +2,9 @@
 
 Last updated: 2026-12-18
 
-WAFGap ("we") is a service that reads the attacks Cloudflare's WAF blocked on your site, matches them to the routes in your GitHub repository, and checks whether your code would have handled them without the WAF. This page explains what data we collect to do that, where it goes, how long we keep it, and how to delete it. It describes what the code in this repository does; if the two ever disagree, the code is a bug to fix and we'll correct it.
+WAFGap ("we") is run by Andrew Cambron, an individual in the United States, who is responsible for the personal data described here. It is a service that reads the attacks Cloudflare's WAF blocked on your site, matches them to the routes in your GitHub repository, and checks whether your code would have handled them without the WAF. This page explains what data we collect to do that, where it goes, how long we keep it, and how to delete it. It describes what the code in this repository does; if the two ever disagree, the code is a bug to fix and we'll correct it.
 
-Questions or requests: [privacy@wafgap.com](mailto:privacy@wafgap.com). Security issues: see [SECURITY.md](https://github.com/AndrewWCambron/wafgap/blob/main/SECURITY.md).
+Questions or requests: [privacy@wafgap.com](mailto:privacy@wafgap.com). Using the service is also governed by our [terms of service](https://app.wafgap.com/terms). Security issues: see [SECURITY.md](https://github.com/AndrewWCambron/wafgap/blob/main/SECURITY.md).
 
 ## What we store
 
@@ -45,6 +45,10 @@ We use these providers to run the service:
 
 We don't sell your data, share it for advertising, or use it to train models.
 
+**Your site's visitors.** For data about your site's visitors that appears in blocked requests, you decide what to share with us and we process it only to run the service for you, as described here. If your organization needs a data processing agreement, email privacy@wafgap.com.
+
+**International users.** WAFGap is run from the United States, and the providers above process data there (Cloudflare globally). If you use it from outside the US, your data is transferred to and processed in the US. If you're in the EU, the UK or a similar jurisdiction, we process your account and project data to provide the service you signed up for (performance of a contract), and for security and abuse prevention (legitimate interests).
+
 ## How long we keep it
 
 | Data | Kept |
@@ -66,10 +70,15 @@ Only the cookies Clerk needs to keep you signed in. No analytics, no advertising
 - **Turn off the weekly email:** **Account** → Turn off the weekly email, or the unsubscribe link in any of the emails.
 - **Delete your account:** **Account** → Delete my account. This removes every project and everything under it, your GitHub links, and your sign-in, right away. The WAFGap GitHub App stays installed until you remove it in [GitHub's settings](https://github.com/settings/installations), and issues already opened stay in your repositories.
 - **See or correct your data:** most of it is visible in the dashboard. For anything else, or to ask what we hold about you, email privacy@wafgap.com.
+- **Your rights:** depending on where you live, you may have the right to access, correct, delete or export your personal data, to object to or restrict how we use it, and to complain to your data protection authority. Email privacy@wafgap.com and we'll respond within 30 days.
 
 ## Security
 
 Tokens are encrypted with AWS KMS and decrypted only inside the job that needs them. Every project is scoped to its owner. Attack data and code are treated as untrusted input to the LLM, which has no tools. Details: [threat model](https://github.com/AndrewWCambron/wafgap/blob/main/docs/THREAT_MODEL.md).
+
+## Children
+
+WAFGap is not directed at children, and you must be at least 16 to use it. If you believe a child has given us personal data, email privacy@wafgap.com and we'll delete it.
 
 ## Changes
 
