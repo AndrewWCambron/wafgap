@@ -43,6 +43,8 @@ test('SECURITY: readRepoSources skips symlinks, vendored and build dirs, and non
     await writeFile(join(root, 'src/app.ts'), 'export {}');
     await writeFile(join(root, 'src/routes/users.js'), 'module.exports = 1');
     await writeFile(join(root, 'src/README.md'), '# not code');
+    await writeFile(join(root, 'tsconfig.json'), '{}');
+    await writeFile(join(root, 'src/package.json'), '{}');
     await writeFile(join(root, 'node_modules/pkg/index.js'), 'vendored');
     await writeFile(join(root, 'dist/app.js'), 'built');
     await writeFile(join(outside, 'secret.js'), 'const secret = 1');
@@ -50,7 +52,7 @@ test('SECURITY: readRepoSources skips symlinks, vendored and build dirs, and non
     await symlink(join(outside, 'secret.js'), join(root, 'src/linked-file.js'));
 
     const files = await readRepoSources(root);
-    assert.deepEqual(files.map((f) => f.path).sort(), ['src/app.ts', 'src/routes/users.js']);
+    assert.deepEqual(files.map((f) => f.path).sort(), ['src/app.ts', 'src/routes/users.js', 'tsconfig.json']);
     assert.ok(!files.some((f) => f.content.includes('secret')));
   } finally {
     await rm(root, { recursive: true, force: true });

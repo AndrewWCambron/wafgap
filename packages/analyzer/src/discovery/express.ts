@@ -9,6 +9,7 @@
 import { parse } from '@babel/parser';
 import type { RouteDef } from '../routes.js';
 import { idName, lineOf, parserPlugins, propName, unwrap, walk, type N } from './ast.js';
+import { SOURCE_EXT, resolveModule } from './modules.js';
 import { joinPaths, normalizeExpressPath } from './paths.js';
 
 export { parserPlugins } from './ast.js';
@@ -47,11 +48,9 @@ export const MAX_DISCOVERY_FILES = 2000;
 const MAX_MOUNT_DEPTH = 20;
 const MAX_PREFIXES_PER_ROUTER = 16;
 
-const SOURCE_EXT = /\.(c|m)?(j|t)sx?$/;
 const ROUTE_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'options', 'head', 'all']);
 /** Untracked receivers we still trust when the call looks like a route (e.g. `(app) => app.get(...)`). */
 const FALLBACK_RECEIVER = /^(app|router|[A-Za-z_$][\w$]*Router)$/;
-const RESOLVE_EXTS = ['.js', '.ts', '.mjs', '.cjs', '.mts', '.cts', '.jsx', '.tsx'];
 
 /** Static string(s) of a path argument, or why it isn't static. */
 function staticPaths(n: N | null): { paths: string[] } | { problem: 'dynamic_path' | 'regex_path' } {
@@ -369,36 +368,6 @@ function analyzeFile(file: SourceFile, warn: (w: DiscoveryWarning) => void): Fil
   return facts;
 }
 
-// --- cross-file resolution ------------------------------------------------------------------
-function dirname(p: string) {
-  const i = p.lastIndexOf('/');
-  return i === -1 ? '' : p.slice(0, i);
-}
-
-function normalizePosix(p: string): string {
-  const out: string[] = [];
-  for (const seg of p.split('/')) {
-    if (seg === '' || seg === '.') continue;
-    if (seg === '..') out.pop();
-    else out.push(seg);
-  }
-  return out.join('/');
-}
-
-function resolveModule(fromFile: string, spec: string, known: Set<string>): string | null {
-  const base = normalizePosix(`${dirname(fromFile)}/${spec}`);
-  const stems = [base];
-  // TS ESM imports name the emitted file: './users.js' → users.ts
-  const m = /\.(c|m)?js$/.exec(base);
-  if (m) stems.push(base.slice(0, -m[0].length));
-  for (const stem of stems) {
-    if (known.has(stem)) return stem;
-    for (const ext of RESOLVE_EXTS) if (known.has(stem + ext)) return stem + ext;
-    for (const ext of RESOLVE_EXTS) if (known.has(`${stem}/index${ext}`)) return `${stem}/index${ext}`;
-  }
-  return null;
-}
-
 /**
  * Source files discovery may read: JS/TS, not declarations or node_modules, within the size and
  * count caps (each skip is reported). Shared by every discoverer so they read the same files.
@@ -521,59 +490,4 @@ export function discoverExpressRoutes(files: readonly SourceFile[]): DiscoveryRe
   }
   routes.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.pattern.localeCompare(b.pattern));
   return { routes, warnings };
-}
-
-// --- files for one analysis ------------------------------------------------------------------
-/** Relative module specifiers a file imports (import, export … from, require, import()). */
-function relativeSpecifiers(file: SourceFile): string[] {
-  let ast: N;
-  try {
-    ast = parse(file.content, { sourceType: 'unambiguous', errorRecovery: true, plugins: parserPlugins(file.path) }) as unknown as N;
-  } catch {
-    return [];
-  }
-  const out: string[] = [];
-  walk(ast, (n) => {
-    let spec: string | null = null;
-    if ((n.type === 'ImportDeclaration' || n.type === 'ExportNamedDeclaration' || n.type === 'ExportAllDeclaration') && n.source) {
-      spec = n.source.value;
-    } else if (n.type === 'CallExpression' && n.arguments[0]?.type === 'StringLiteral' && (idName(n.callee) === 'require' || n.callee.type === 'Import')) {
-      spec = n.arguments[0].value;
-    } else if (n.type === 'ImportExpression' && n.source?.type === 'StringLiteral') {
-      spec = n.source.value;
-    }
-    if (typeof spec === 'string' && spec.startsWith('.') && !out.includes(spec)) out.push(spec);
-  });
-  return out;
-}
-
-/** normalizePosix clamps '..' at the repo root; an import that climbs past it is ignored. */
-function climbsAboveRoot(fromFile: string, spec: string): boolean {
-  let depth = 0;
-  for (const seg of `${dirname(fromFile)}/${spec}`.split('/')) {
-    if (seg === '' || seg === '.') continue;
-    depth += seg === '..' ? -1 : 1;
-    if (depth < 0) return true;
-  }
-  return false;
-}
-
-/**
- * The files sent to the LLM for one route: the handler file first, then the local files it
- * imports directly, in import order, up to `max` (the prompt's MAX_FILES). Deterministic: the
- * same repo and handler always give the same list. Paths not in `files` are ignored.
- */
-export function analysisFiles(handlerPath: string, files: readonly SourceFile[], max = 4): SourceFile[] {
-  const byPath = new Map(files.map((f) => [f.path, f]));
-  const handler = byPath.get(handlerPath);
-  if (!handler) return [];
-  const known = new Set(byPath.keys());
-  const out = [handler];
-  for (const spec of relativeSpecifiers(handler)) {
-    if (out.length >= max) break;
-    if (climbsAboveRoot(handler.path, spec)) continue;
-    const target = resolveModule(handler.path, spec, known);
-    if (target && !out.some((f) => f.path === target)) out.push(byPath.get(target)!);
-  }
-  return out;
 }

@@ -2,12 +2,12 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
-import type { LlmAnalysis, LlmClient } from '@wafgap/analyzer';
+import { analysisFiles, discoverRoutes, MAX_FILES, type LlmAnalysis, type LlmClient } from '@wafgap/analyzer';
 import { createCloudflareClient, type ZoneSettings } from '@wafgap/cloudflare';
 import type { OsvClient } from '@wafgap/osv';
 import { createDb } from '../src/db/client.js';
 import type { GitHubClient, RepoTree } from '../src/github/client.js';
-import { createRepoReader, filesFingerprint, MAX_REPO_SOURCE_FILES, pickLockfiles, pickSourceFiles } from '../src/github/repo.js';
+import { createRepoReader, filesFingerprint, MAX_REPO_SOURCE_FILES, pickConfigFiles, pickLockfiles, pickSourceFiles } from '../src/github/repo.js';
 import type { Job, JobQueue } from '../src/jobs/queue.js';
 import { routeForFinding } from '../src/jobs/planAnalyses.js';
 import { createJobRunner, type WorkerDeps } from '../src/worker/runner.js';
@@ -175,6 +175,39 @@ test('source picking: skips vendored/build dirs, declarations and oversize files
   assert.equal(pickSourceFiles(many).skipped, 5);
   assert.deepEqual(pickLockfiles({ files: [{ path: 'node_modules/x/package-lock.json', size: 1 }, { path: 'app/pnpm-lock.yaml', size: 1 }, { path: 'package-lock.json', size: 1 }], truncated: false, skipped: 0 }), ['app/pnpm-lock.yaml', 'package-lock.json']);
   assert.notEqual(filesFingerprint([{ path: 'a', content: 'bc' }]), filesFingerprint([{ path: 'ab', content: 'c' }]));
+});
+
+test('config picking: tsconfig/jsconfig files, shallowest first, not vendored or oversized', () => {
+  const tree: RepoTree = {
+    files: [
+      { path: 'apps/web/tsconfig.json', size: 10 },
+      { path: 'node_modules/p/tsconfig.json', size: 10 },
+      { path: 'tsconfig.base.json', size: 10 },
+      { path: 'jsconfig.json', size: 10 },
+      { path: 'apps/web/tsconfig.huge.json', size: 1024 * 1024 },
+      { path: 'apps/web/package.json', size: 10 },
+    ],
+    truncated: false,
+    skipped: 0,
+  };
+  assert.deepEqual(pickConfigFiles(tree), ['jsconfig.json', 'tsconfig.base.json', 'apps/web/tsconfig.json']);
+});
+
+test('snapshot of a Next.js repo: routes discovered, and the analysis files follow @/ imports through tsconfig', async () => {
+  const repo: Record<string, string> = {
+    'apps/web/next.config.ts': 'export default {};\n',
+    'apps/web/tsconfig.json': '{\n  // create-next-app\n  "compilerOptions": { "paths": { "@/*": ["./src/*"] } },\n}\n',
+    'apps/web/src/app/api/search/route.ts': "import { db } from '@/lib/db';\nexport async function GET(req: Request) {\n  return Response.json(db.search(new URL(req.url).searchParams.get('q')));\n}\n",
+    'apps/web/src/lib/db.ts': 'export const db = { search: (q: string | null) => [q] };\n',
+  };
+  const calls: string[] = [];
+  const reader = createRepoReader(fakeGitHub(repo, calls));
+  const snap = await reader.snapshot({ githubInstallationId: 1, githubRepo: 'o/r', githubDefaultBranch: 'main' }, SHA);
+  assert.ok(snap.sources.some((f) => f.path === 'apps/web/tsconfig.json'), 'tsconfig read with the sources');
+
+  const { routes } = discoverRoutes(snap.sources);
+  assert.deepEqual(routes.map((r) => `${r.framework} ${r.method} ${r.pattern}`), ['nextjs GET /api/search', 'nextjs HEAD /api/search']);
+  assert.deepEqual(analysisFiles(routes[0]!.file, snap.sources, MAX_FILES).map((f) => f.path), ['apps/web/src/app/api/search/route.ts', 'apps/web/src/lib/db.ts']);
 });
 
 test('finding → route: exact method, then ALL, HEAD→GET, ANY → first', () => {
