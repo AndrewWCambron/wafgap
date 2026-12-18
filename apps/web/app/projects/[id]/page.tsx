@@ -1,4 +1,4 @@
-import { ProjectSchema, ProjectUsageSchema, ScanPageSchema } from "@wafgap/shared";
+import { ProjectCoverageSchema, ProjectSchema, ProjectUsageSchema, ScanPageSchema } from "@wafgap/shared";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -9,6 +9,7 @@ import { formatDate } from "@/lib/format";
 import { isUuid } from "@/lib/forms";
 import { ErrorNote, Loading } from "../../components";
 import { DeleteProject, ScanNow, Settings } from "./controls";
+import { CoverageNotice } from "./coverage";
 import { UsageCard } from "./usage";
 
 export default function ProjectPage(props: PageProps<"/projects/[id]">) {
@@ -28,13 +29,15 @@ async function Body({ params, searchParams }: { params: PageProps<"/projects/[id
   const sp = await searchParams;
   const cursor = typeof sp.scans === "string" && CURSOR.test(sp.scans) ? sp.scans : null;
 
-  let project, scans, usage;
+  let project, scans, usage, coverage;
   try {
-    [project, scans, usage] = await Promise.all([
+    [project, scans, usage, coverage] = await Promise.all([
       api.get(`/projects/${id}`, ProjectSchema),
       api.get(`/projects/${id}/scans?limit=20${cursor ? `&cursor=${cursor}` : ""}`, ScanPageSchema),
       // Optional: a failure here (e.g. an API without /usage yet) must not take the page down.
       api.get(`/projects/${id}/usage`, ProjectUsageSchema).catch(() => null),
+      // Optional too: without it the page simply shows no coverage notice.
+      api.get(`/projects/${id}/coverage`, ProjectCoverageSchema).catch(() => null),
     ]);
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) notFound();
@@ -70,6 +73,7 @@ async function Body({ params, searchParams }: { params: PageProps<"/projects/[id
           <dt className="text-zinc-500">Slack</dt>
           <dd>{project.slackWebhookConfigured ? "webhook configured" : "not configured"}</dd>
         </dl>
+        {coverage && <CoverageNotice coverage={coverage} repo={project.githubRepo} />}
       </header>
 
       <section className="space-y-4">

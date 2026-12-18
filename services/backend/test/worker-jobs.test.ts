@@ -7,7 +7,7 @@ import { createCloudflareClient, type ZoneSettings } from '@wafgap/cloudflare';
 import type { OsvClient } from '@wafgap/osv';
 import { createDb } from '../src/db/client.js';
 import type { GitHubClient, RepoTree } from '../src/github/client.js';
-import { createRepoReader, filesFingerprint, MAX_REPO_SOURCE_FILES, pickConfigFiles, pickLockfiles, pickSourceFiles } from '../src/github/repo.js';
+import { createRepoReader, filesFingerprint, MAX_REPO_SOURCE_FILES, pickConfigFiles, pickLockfiles, pickManifestFiles, pickSourceFiles } from '../src/github/repo.js';
 import type { Job, JobQueue } from '../src/jobs/queue.js';
 import { routeForFinding } from '../src/jobs/planAnalyses.js';
 import { createJobRunner, type WorkerDeps } from '../src/worker/runner.js';
@@ -191,6 +191,25 @@ test('config picking: tsconfig/jsconfig files, shallowest first, not vendored or
     skipped: 0,
   };
   assert.deepEqual(pickConfigFiles(tree), ['jsconfig.json', 'tsconfig.base.json', 'apps/web/tsconfig.json']);
+});
+
+test('manifest picking: known manifests, shallowest first, not vendored or oversized, capped at 10', () => {
+  const tree: RepoTree = {
+    files: [
+      { path: 'api/requirements-dev.txt', size: 10 },
+      { path: 'package.json', size: 10 },
+      { path: 'node_modules/x/package.json', size: 10 },
+      { path: 'vendor/y/composer.json', size: 10 },
+      { path: 'Gemfile.lock', size: 10 },
+      { path: 'pyproject.toml', size: 1024 * 1024 },
+      { path: 'svc/Pipfile', size: 10 },
+    ],
+    truncated: false,
+    skipped: 0,
+  };
+  assert.deepEqual(pickManifestFiles(tree), ['package.json', 'api/requirements-dev.txt', 'svc/Pipfile']);
+  const many: RepoTree = { files: Array.from({ length: 15 }, (_, i) => ({ path: `p${i}/package.json`, size: 1 })), truncated: false, skipped: 0 };
+  assert.equal(pickManifestFiles(many).length, 10);
 });
 
 test('snapshot of a Next.js repo: routes discovered, and the analysis files follow @/ imports through tsconfig', async () => {
@@ -430,6 +449,39 @@ test('SQS batch: analyze_finding jobs queued before M8 (no framework) run as Exp
   );
   assert.deepEqual(res, { batchItemFailures: [] });
   assert.deepEqual(frameworks, ['express', 'nextjs']);
+});
+
+test('poll stores the discovery summary: route counts per framework; manifests are not read when routes were found', async () => {
+  const s = await setup({ repo: { ...REPO, 'package.json': '{"dependencies":{"express":"^5"}}' } });
+  await s.run({ type: 'poll_project', projectId: s.projectId });
+  const row = await db.selectFrom('projects').select('discovery').where('id', '=', s.projectId).executeTakeFirstOrThrow();
+  assert.deepEqual(row.discovery, { checkedAt: NOW.toISOString(), commitSha: SHA, routes: { express: 2, nextjs: 0 }, detected: [] });
+  assert.ok(!s.ghCalls.includes('file:package.json'), 'no manifest reads when routes were found');
+});
+
+test('poll of a repo with no supported routes names its framework from file names and manifests', async () => {
+  const django = {
+    'manage.py': 'import django\n',
+    'requirements.txt': '# web\nDjango==5.1\ngunicorn\n',
+    'shop/views.py': 'def search(request): ...\n',
+    'tools/scripts/build.js': 'console.log(1);\n',
+  };
+  const s = await setup({ repo: django });
+  await s.run({ type: 'poll_project', projectId: s.projectId });
+  const row = await db.selectFrom('projects').select('discovery').where('id', '=', s.projectId).executeTakeFirstOrThrow();
+  assert.deepEqual(row.discovery, { checkedAt: NOW.toISOString(), commitSha: SHA, routes: { express: 0, nextjs: 0 }, detected: ['django'] });
+  assert.ok(s.ghCalls.includes('file:requirements.txt'));
+  const findings = await db.selectFrom('findings').select('id').where('project_id', '=', s.projectId).execute();
+  assert.equal(findings.length, 0, 'no routes, so no findings; the events are still stored');
+});
+
+test('a failure while saving the discovery summary never fails the poll', async () => {
+  const s = await setup();
+  const failing = { ...s.deps.repo!, manifests: async () => { throw new Error('boom'); } };
+  const run = createJobRunner({ ...s.deps, repo: { ...failing, snapshot: async (ref, sha) => ({ ...(await s.deps.repo!.snapshot(ref, sha)), sources: [] }) } });
+  await run({ type: 'poll_project', projectId: s.projectId });
+  const scan = await db.selectFrom('scans').select('status').where('project_id', '=', s.projectId).executeTakeFirstOrThrow();
+  assert.equal(scan.status, 'succeeded');
 });
 
 test('leftovers: findings skipped while analysis was off are analyzed on a later quiet poll; routes gone are noted once', async () => {

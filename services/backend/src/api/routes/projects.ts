@@ -12,6 +12,7 @@ import {
   ListFindingsQuerySchema,
   ListQuerySchema,
   AttackEventPageSchema,
+  ProjectCoverageSchema,
   ProjectListSchema,
   ProjectUsageSchema,
   ScanPageSchema,
@@ -31,6 +32,8 @@ import {
 } from '../../db/lists.js';
 import { deleteProject, listProjectsForUser, updateProject } from '../../db/projects.js';
 import { projectUsage, type UsageLimits } from '../../db/usage.js';
+import { projectCoverage } from '../../db/coverage.js';
+import { FRAMEWORKS, type FrameworkId } from '@wafgap/analyzer';
 import { NotFoundError, ValidationError } from '../../errors.js';
 import { dependencyFindingDto, eventDto, findingDto, projectDto, scanDto } from '../dto.js';
 import { decodeCursor } from '../pagination.js';
@@ -68,6 +71,18 @@ export function projectRoutes(
   app.get('/projects/:id/usage', async (req) => {
     const project = await load(req);
     return ProjectUsageSchema.parse(await projectUsage(db, project.id, deps.now(), deps.limits));
+  });
+
+  /** M8: can WAFGap analyze this repo (route discovery summary), and blocked requests that matched no route. */
+  app.get('/projects/:id/coverage', async (req) => {
+    const project = await load(req);
+    const c = await projectCoverage(db, project.id, deps.now());
+    const discovery = c.discovery && {
+      ...c.discovery,
+      // Ids we no longer know (an older summary) are left out rather than shown raw.
+      detected: c.discovery.detected.filter((id): id is FrameworkId => Object.hasOwn(FRAMEWORKS, id)).map((id) => ({ id, ...FRAMEWORKS[id] })),
+    };
+    return ProjectCoverageSchema.parse({ ...c, discovery });
   });
 
   app.patch('/projects/:id', async (req) => {

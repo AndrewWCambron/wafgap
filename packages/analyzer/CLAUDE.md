@@ -20,6 +20,7 @@ Files:
 - `discovery/analysis-files.ts`: `analysisFiles(handler, files, max)`: the handler, then the repo files it imports directly (relative imports and tsconfig/jsconfig aliases), in order, up to `MAX_FILES`.
 - `discovery/aliases.ts`: `createImportResolver(files, known)`: tsconfig/jsconfig `paths` + `baseUrl` (nearest config, relative `extends`, longest prefix). JSONC parsed with `stripJsonc`, validated with zod, capped (`MAX_TSCONFIG_BYTES`, pattern/target/hop limits). Targets that climb out of the repo resolve to nothing.
 - `discovery/modules.ts`: module resolution over the repo's file list (`resolveStem`, `resolveModule`, `joinWithin`).
+- `discovery/frameworks.ts`: `detectFrameworks(paths, manifests)` → framework ids from file names (`manage.py`, `go.mod`, …) and manifests (package.json, requirements*.txt, pyproject.toml, Pipfile, Gemfile, composer.json), for the unsupported-framework notice (DECISIONS #57). `FRAMEWORKS` holds display names and which are supported. Never gates analysis.
 - `discovery/ast.ts`: shared Babel helpers (`parseSource`, iterative `walk`, `unwrap`, `parserPlugins`).
 - `discovery/paths.ts`: Express 4/5 path syntax → `matchRoute` patterns (`*splat` → `*`, `{/:id}` and `:id?` expand to both variants, regex paths rejected).
 

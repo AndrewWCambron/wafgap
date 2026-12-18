@@ -8,6 +8,7 @@ export * from './discovery/nextjs.js';
 export * from './discovery/discover.js';
 export * from './discovery/aliases.js';
 export * from './discovery/analysis-files.js';
+export * from './discovery/frameworks.js';
 export * from './discovery/paths.js';
 export * from './llm.js';
 export * from './llm-anthropic.js';
