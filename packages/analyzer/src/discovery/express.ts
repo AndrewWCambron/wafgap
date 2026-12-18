@@ -8,7 +8,10 @@
  */
 import { parse } from '@babel/parser';
 import type { RouteDef } from '../routes.js';
+import { idName, lineOf, parserPlugins, propName, unwrap, walk, type N } from './ast.js';
 import { joinPaths, normalizeExpressPath } from './paths.js';
+
+export { parserPlugins } from './ast.js';
 
 export interface SourceFile {
   /** Repo-relative POSIX path, e.g. 'src/routes/users.js'. */
@@ -23,7 +26,9 @@ export type DiscoveryWarningKind =
   | 'unmounted_router'
   | 'untracked_receiver'
   | 'parse_error'
-  | 'skipped_file';
+  | 'skipped_file'
+  | 'unsupported_route'
+  | 'unsupported_config';
 
 export interface DiscoveryWarning {
   file: string;
@@ -47,46 +52,6 @@ const ROUTE_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'options
 /** Untracked receivers we still trust when the call looks like a route (e.g. `(app) => app.get(...)`). */
 const FALLBACK_RECEIVER = /^(app|router|[A-Za-z_$][\w$]*Router)$/;
 const RESOLVE_EXTS = ['.js', '.ts', '.mjs', '.cjs', '.mts', '.cts', '.jsx', '.tsx'];
-
-// --- minimal AST typing: we only read a handful of node shapes ---------------------------
-interface N {
-  type: string;
-  loc?: { start: { line: number } };
-  [key: string]: any;
-}
-const isNode = (v: unknown): v is N => !!v && typeof v === 'object' && typeof (v as N).type === 'string';
-const SKIP_KEYS = new Set(['loc', 'start', 'end', 'range', 'extra', 'leadingComments', 'trailingComments', 'innerComments', 'errors', 'tokens', 'comments']);
-
-/** Iterative pre-order walk: our own traversal can't overflow the stack on deep nesting. */
-function walk(root: N, visit: (n: N) => void) {
-  const stack: N[] = [root];
-  while (stack.length) {
-    const n = stack.pop()!;
-    visit(n);
-    for (const key of Object.keys(n)) {
-      if (SKIP_KEYS.has(key)) continue;
-      const v = n[key];
-      if (Array.isArray(v)) {
-        for (let i = v.length - 1; i >= 0; i--) if (isNode(v[i])) stack.push(v[i]);
-      } else if (isNode(v)) {
-        stack.push(v);
-      }
-    }
-  }
-}
-
-/** Strips TS-only wrappers: `express() as Express`, `router!`, `x satisfies T`. */
-function unwrap(n: N | null | undefined): N | null {
-  let cur = n ?? null;
-  while (cur && ['TSAsExpression', 'TSNonNullExpression', 'TSSatisfiesExpression', 'ParenthesizedExpression', 'TSTypeAssertion'].includes(cur.type)) {
-    cur = cur.expression;
-  }
-  return cur;
-}
-
-const lineOf = (n: N | null | undefined) => n?.loc?.start.line ?? null;
-const idName = (n: N | null | undefined) => (n && n.type === 'Identifier' ? (n.name as string) : null);
-const propName = (m: N) => (!m.computed && m.property?.type === 'Identifier' ? (m.property.name as string) : null);
 
 /** Static string(s) of a path argument, or why it isn't static. */
 function staticPaths(n: N | null): { paths: string[] } | { problem: 'dynamic_path' | 'regex_path' } {
@@ -143,12 +108,6 @@ interface FileFacts {
 }
 
 const DEFAULT_EXPORT_LOCAL = '__default_export__';
-
-export function parserPlugins(path: string): any[] {
-  if (/\.(c|m)?ts$/.test(path)) return ['typescript'];
-  if (/\.tsx$/.test(path)) return ['typescript', 'jsx'];
-  return ['jsx'];
-}
 
 function analyzeFile(file: SourceFile, warn: (w: DiscoveryWarning) => void): FileFacts | null {
   let ast: N;
@@ -440,10 +399,11 @@ function resolveModule(fromFile: string, spec: string, known: Set<string>): stri
   return null;
 }
 
-export function discoverExpressRoutes(files: readonly SourceFile[]): DiscoveryResult {
-  const warnings: DiscoveryWarning[] = [];
-  const warn = (w: DiscoveryWarning) => warnings.push(w);
-
+/**
+ * Source files discovery may read: JS/TS, not declarations or node_modules, within the size and
+ * count caps (each skip is reported). Shared by every discoverer so they read the same files.
+ */
+export function eligibleSources(files: readonly SourceFile[], warn: (w: DiscoveryWarning) => void): SourceFile[] {
   const eligible: SourceFile[] = [];
   let overLimit = 0;
   for (const f of files) {
@@ -460,6 +420,15 @@ export function discoverExpressRoutes(files: readonly SourceFile[]): DiscoveryRe
     eligible.push(f);
   }
   if (overLimit) warn({ file: '(repo)', line: null, kind: 'skipped_file', detail: `${overLimit} files beyond the ${MAX_DISCOVERY_FILES}-file limit` });
+
+  return eligible;
+}
+
+export function discoverExpressRoutes(files: readonly SourceFile[]): DiscoveryResult {
+  const warnings: DiscoveryWarning[] = [];
+  const warn = (w: DiscoveryWarning) => warnings.push(w);
+
+  const eligible = eligibleSources(files, warn);
 
   const facts = new Map<string, FileFacts>();
   for (const f of eligible) {
@@ -544,7 +513,7 @@ export function discoverExpressRoutes(files: readonly SourceFile[]): DiscoveryRe
             const key = `${r.method} ${pattern} ${ff.path}:${r.line}`;
             if (seen.has(key)) continue;
             seen.add(key);
-            routes.push({ method: r.method, pattern, file: ff.path, line: r.line ?? 1 });
+            routes.push({ method: r.method, pattern, file: ff.path, line: r.line ?? 1, framework: 'express' });
           }
         }
       }
