@@ -133,6 +133,7 @@ async function setup(opts: { limits?: { perProjectPerDay: number; globalPerDay: 
     queue,
     createCfClient: (token) => createCloudflareClient({ token, fetch: cfFetch(events), now: () => NOW, retry: { sleep: async () => {}, random: () => 0 } }),
     getCfToken: async () => TOKEN,
+    getSlackWebhook: async () => null,
     repo: createRepoReader(fakeGitHub(opts.repo ?? REPO, ghCalls)),
     llm: opts.llm === undefined ? fakeLlm(llmCalls) : opts.llm,
     osv: fakeOsv,

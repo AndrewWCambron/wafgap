@@ -3,7 +3,7 @@ import type { Database } from './client.js';
 import { ConflictError } from '../errors.js';
 import type { Projects } from './generated.js';
 
-/** A project as jobs see it. Deliberately excludes the credential ciphertext. */
+/** A project as jobs see it. Deliberately excludes the ciphertexts (Cloudflare token, Slack URL). */
 export interface Project {
   id: string;
   userId: string;
@@ -19,8 +19,11 @@ export interface Project {
   /** M6: open GitHub Issues for likely_exposed findings (private repos only). */
   githubIssuesEnabled: boolean;
   githubDefaultBranch: string;
-  /** Write-only through the API (responses only say whether it is set). Used by notify. */
-  slackWebhookUrl: string | null;
+  /**
+   * Whether a Slack webhook is set. The URL itself is encrypted (DECISIONS #53) and only the
+   * notify job decrypts it (getSlackWebhookCredential).
+   */
+  slackConfigured: boolean;
   lastPolledAt: Date | null;
   lastEventAt: Date | null;
   createdAt: Date;
@@ -35,10 +38,13 @@ export async function getProjectForJob(db: Database, id: string): Promise<Projec
   return row ? toProject(row) : null;
 }
 
-/** Never the credential columns: they stay in the DB until a job decrypts them. */
+/**
+ * Never the ciphertext columns: they stay in the DB until a job decrypts them. The Slack key id
+ * only says whether a webhook is set.
+ */
 export const PROJECT_COLUMNS = [
   'id', 'user_id', 'name', 'provider', 'cf_zone_id', 'hostnames', 'github_repo', 'github_installation_id',
-  'framework', 'poll_enabled', 'github_issues_enabled', 'github_default_branch', 'slack_webhook_url', 'last_polled_at', 'last_event_at',
+  'framework', 'poll_enabled', 'github_issues_enabled', 'github_default_branch', 'slack_webhook_key_id', 'last_polled_at', 'last_event_at',
   'created_at',
 ] as const;
 
@@ -58,7 +64,7 @@ export function toProject(row: ProjectRow): Project {
     pollEnabled: row.poll_enabled,
     githubIssuesEnabled: row.github_issues_enabled,
     githubDefaultBranch: row.github_default_branch,
-    slackWebhookUrl: row.slack_webhook_url,
+    slackConfigured: row.slack_webhook_key_id !== null,
     lastPolledAt: row.last_polled_at,
     lastEventAt: row.last_event_at,
     createdAt: row.created_at,
@@ -94,6 +100,23 @@ export async function getProjectCredential(
   return row ? { ciphertext: row.credential_ciphertext, keyId: row.credential_key_id } : null;
 }
 
+/**
+ * The encrypted Slack webhook URL, for notify_finding (crypto/decryptingSlackWebhookSource).
+ * null: no webhook (or no project). Kept out of Project, like the Cloudflare credential.
+ */
+export async function getSlackWebhookCredential(
+  db: Database,
+  projectId: string,
+): Promise<{ ciphertext: Buffer; keyId: string } | null> {
+  const row = await db
+    .selectFrom('projects')
+    .select(['slack_webhook_ciphertext', 'slack_webhook_key_id'])
+    .where('id', '=', projectId)
+    .executeTakeFirst();
+  if (!row?.slack_webhook_ciphertext || !row.slack_webhook_key_id) return null;
+  return { ciphertext: row.slack_webhook_ciphertext, keyId: row.slack_webhook_key_id };
+}
+
 export const MAX_PROJECTS_LISTED = 100;
 
 /** The user's projects, newest first. Scoped by user_id: the list equivalent of requireProject. */
@@ -113,7 +136,8 @@ export interface ProjectPatch {
   name?: string;
   pollEnabled?: boolean;
   githubIssuesEnabled?: boolean;
-  slackWebhookUrl?: string | null;
+  /** Already encrypted (purpose 'slack-webhook'); null clears it. Never a plaintext URL. */
+  slackWebhook?: { ciphertext: Buffer; keyId: string } | null;
 }
 
 /** Call only with a project already loaded through requireProject; still scoped by user. */
@@ -124,7 +148,9 @@ export async function updateProject(db: Database, userId: string, projectId: str
       ...(patch.name !== undefined ? { name: patch.name } : {}),
       ...(patch.pollEnabled !== undefined ? { poll_enabled: patch.pollEnabled } : {}),
       ...(patch.githubIssuesEnabled !== undefined ? { github_issues_enabled: patch.githubIssuesEnabled } : {}),
-      ...(patch.slackWebhookUrl !== undefined ? { slack_webhook_url: patch.slackWebhookUrl } : {}),
+      ...(patch.slackWebhook !== undefined
+        ? { slack_webhook_ciphertext: patch.slackWebhook?.ciphertext ?? null, slack_webhook_key_id: patch.slackWebhook?.keyId ?? null }
+        : {}),
     })
     .where('id', '=', projectId)
     .where('user_id', '=', userId)

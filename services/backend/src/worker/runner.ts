@@ -21,6 +21,7 @@ import { notifyFinding, type IssueGitHub } from '../jobs/notifyFinding.js';
 import { digestProject, queueDigests } from '../jobs/digest.js';
 import { digestEmailJob, type EmailDigestDeps } from '../jobs/emailDigest.js';
 import { createSlackPoster, type SlackPoster } from '../notify/slack.js';
+import type { SlackWebhookSource } from '../crypto/index.js';
 
 export type Log = (message: string, meta?: Record<string, unknown>) => void;
 
@@ -41,6 +42,8 @@ export interface WorkerDeps {
   appUrl: string | null;
   /** M6: Slack webhook sender. Default: a real POST (createSlackPoster). */
   postSlack?: SlackPoster;
+  /** The project's decrypted Slack webhook URL (DECISIONS #53). */
+  getSlackWebhook: SlackWebhookSource;
   /** M7: the email digest. null: not configured (secrets, SES or URLs missing); no emails. */
   email: Omit<EmailDigestDeps, 'db' | 'now'> | null;
   maxFindings: number;
@@ -110,7 +113,7 @@ export function createJobRunner(deps: WorkerDeps): (job: Job) => Promise<void> {
     // channel just turned on, analyzed before M6). At most once a day per finding (db/notify.ts).
     const project = await getProjectForJob(db, job.projectId);
     if (project) {
-      const channels = { issues: deps.github !== null && project.githubIssuesEnabled, slack: project.slackWebhookUrl !== null };
+      const channels = { issues: deps.github !== null && project.githubIssuesEnabled, slack: project.slackConfigured };
       for (const findingId of await findingsToNotify(db, job.projectId, now(), channels)) {
         await queue.enqueue({ type: 'notify_finding', projectId: job.projectId, findingId });
       }
@@ -143,7 +146,7 @@ export function createJobRunner(deps: WorkerDeps): (job: Job) => Promise<void> {
         return;
       }
       case 'notify_finding': {
-        const r = await notifyFinding(job, { db, github: deps.github, postSlack, now, appUrl: deps.appUrl });
+        const r = await notifyFinding(job, { db, github: deps.github, postSlack, getSlackWebhook: deps.getSlackWebhook, now, appUrl: deps.appUrl });
         // Never the webhook URL: outcomes and Slack's status code only.
         log('notify_finding', { projectId: job.projectId, findingId: job.findingId, ...r });
         return;

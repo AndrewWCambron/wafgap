@@ -1,7 +1,8 @@
 /**
- * WAF API credentials (Cloudflare tokens) at rest. CLAUDE.md rule 1, THREAT_MODEL, DECISIONS #31.
- * Every ciphertext is bound to its project (KMS encryption context / AES-GCM additional data),
- * so a ciphertext copied into another project's row does not decrypt.
+ * Secrets at rest: WAF API credentials (Cloudflare tokens) and Slack webhook URLs. CLAUDE.md
+ * rule 1, THREAT_MODEL, DECISIONS #31/#53. Every ciphertext is bound to its purpose and its
+ * project (KMS encryption context / AES-GCM additional data), so a ciphertext copied into another
+ * project's row, or into the other column, does not decrypt.
  */
 export interface StoredCredential {
   ciphertext: Buffer;
@@ -9,8 +10,13 @@ export interface StoredCredential {
   keyId: string;
 }
 
+/** What the secret is. Also the KMS encryption context's `purpose`, which IAM conditions name. */
+export type CredentialPurpose = 'waf-credential' | 'slack-webhook';
+const PURPOSES: readonly CredentialPurpose[] = ['waf-credential', 'slack-webhook'];
+
 export interface CredentialContext {
   projectId: string;
+  purpose: CredentialPurpose;
 }
 
 export interface TokenCipher {
@@ -18,7 +24,7 @@ export interface TokenCipher {
   decrypt(stored: StoredCredential, ctx: CredentialContext): Promise<string>;
 }
 
-/** Cloudflare tokens are ~40 chars. Anything this long is not a token. */
+/** Cloudflare tokens are ~40 chars, Slack webhook URLs ~80. Anything this long is neither. */
 export const MAX_CREDENTIAL_CHARS = 1000;
 
 /** Decryption failed: wrong project, wrong key, tampered or foreign ciphertext. No details. */
@@ -34,7 +40,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The binding both ciphers use. Values are fixed strings plus a validated UUID. */
 export function credentialContext(ctx: CredentialContext): Record<string, string> {
   if (!UUID.test(ctx.projectId)) throw new Error('credential context needs a project UUID');
-  return { purpose: 'waf-credential', projectId: ctx.projectId.toLowerCase() };
+  if (!PURPOSES.includes(ctx.purpose)) throw new Error('credential context needs a known purpose');
+  return { purpose: ctx.purpose, projectId: ctx.projectId.toLowerCase() };
 }
 
 export function checkPlaintext(plaintext: string): Buffer {

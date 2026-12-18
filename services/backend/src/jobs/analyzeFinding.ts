@@ -98,7 +98,7 @@ export async function analyzeFinding(
   });
   // The issue follows the verdict: open one for likely_exposed, update or close an existing one.
   // Issues and Slack both follow the verdict: exposed now, or something to close / re-arm.
-  const channelOn = project.githubIssuesEnabled || project.slackWebhookUrl !== null;
+  const channelOn = project.githubIssuesEnabled || project.slackConfigured;
   if (deps.queue && channelOn && (result.verdict.verdict === 'likely_exposed' || finding.githubIssueNumber !== null || finding.slackNotifiedAt !== null)) {
     await deps.queue.enqueue({ type: 'notify_finding', projectId: project.id, findingId: finding.id });
   }

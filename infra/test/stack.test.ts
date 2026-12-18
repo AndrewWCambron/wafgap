@@ -88,7 +88,9 @@ test('SECURITY: least privilege: no wildcard actions or resources; KMS encrypt f
   const kmsStatements = statements.filter((s) => [s.Action].flat().some((a: string) => a.startsWith('kms:')));
   const actions = kmsStatements.map((s) => [s.Action].flat().join(',')).sort();
   assert.deepEqual(actions, ['kms:Decrypt', 'kms:Encrypt']);
-  for (const s of kmsStatements) assert.deepEqual(s.Condition, { StringEquals: { 'kms:EncryptionContext:purpose': 'waf-credential' } });
+  for (const s of kmsStatements) {
+    assert.deepEqual(s.Condition, { StringEquals: { 'kms:EncryptionContext:purpose': ['waf-credential', 'slack-webhook'] } });
+  }
   t.hasResource('AWS::KMS::Key', { DeletionPolicy: 'Retain', Properties: Match.objectLike({ EnableKeyRotation: true }) });
   t.hasResource('AWS::SecretsManager::Secret', { DeletionPolicy: 'Retain' });
 });

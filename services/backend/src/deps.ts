@@ -12,7 +12,7 @@ import { createClerkVerifier } from './auth/verify.js';
 import { loadApiConfig, loadWorkerConfig, usageLimits, type WorkerConfig } from './config.js';
 import { createClerkEmailLookup } from './email/clerk.js';
 import { createSesSender } from './email/ses.js';
-import { createTokenCipher, decryptingTokenSource } from './crypto/index.js';
+import { createTokenCipher, decryptingSlackWebhookSource, decryptingTokenSource } from './crypto/index.js';
 import { createDb } from './db/client.js';
 import { createGitHubClient } from './github/client.js';
 import { createGitHubOAuth } from './github/oauth.js';
@@ -60,6 +60,7 @@ export function buildWorkerDeps(env: Record<string, string | undefined>): Worker
     queue: sqsJobQueue(new SQSClient({}), c.QUEUE_URL),
     createCfClient,
     getCfToken: decryptingTokenSource(db, cipher),
+    getSlackWebhook: decryptingSlackWebhookSource(cipher),
     repo: github ? createRepoReader(github) : null,
     github,
     appUrl: c.APP_URL ?? null,

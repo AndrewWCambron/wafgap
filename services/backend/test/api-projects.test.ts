@@ -11,7 +11,8 @@ import {
   ScanPageSchema,
 } from '@wafgap/shared';
 import { createDb } from '../src/db/client.js';
-import { seedProject, seedUser, testApp, type SeededUser } from './helpers/api.js';
+import { seedProject, seedUser, TEST_CIPHER, testApp, type SeededUser } from './helpers/api.js';
+import { decryptingSlackWebhookSource } from '../src/crypto/index.js';
 
 /** Needs the local Supabase DB (`pnpm db:start`). */
 const { db, destroy } = createDb('postgresql://postgres:postgres@127.0.0.1:54322/postgres');
@@ -148,17 +149,58 @@ test('responses never contain credentials, the Slack URL or raw event data; atta
   DependencyFindingPageSchema.parse(JSON.parse(bodies[5]!));
 });
 
-test('PATCH /projects/:id: updates, Slack URL is write-only and validated, strict body', async () => {
+// With a cipher (writes), like production; `app` above has none.
+const writesApp = testApp(db, {
+  writes: { cipher: TEST_CIPHER, queue: { enqueue: async () => {} }, createCfClient: () => assert.fail('no Cloudflare calls') },
+});
+const callWith = (a: typeof app, user: SeededUser, method: 'PATCH', url: string, body: unknown) =>
+  a.inject({ method, url, headers: user.headers, payload: body as object });
+
+test('SECURITY: PATCH /projects/:id stores the Slack URL encrypted, bound to the project, never returned', async () => {
   const alice = await seedUser(db, users);
   const pid = await seedProject(db, alice.userId);
-  const ok = await call(alice, 'PATCH', `/projects/${pid}`, { name: '  Renamed  ', pollEnabled: false, slackWebhookUrl: SLACK });
+  const ok = await callWith(writesApp, alice, 'PATCH', `/projects/${pid}`, { name: '  Renamed  ', pollEnabled: false, slackWebhookUrl: SLACK });
   assert.equal(ok.statusCode, 200, ok.body);
   const p = ProjectSchema.parse(ok.json());
   assert.deepEqual([p.name, p.pollEnabled, p.slackWebhookConfigured], ['Renamed', false, true]);
   assert.ok(!ok.body.includes('hooks.slack.com'));
 
-  const cleared = ProjectSchema.parse((await call(alice, 'PATCH', `/projects/${pid}`, { slackWebhookUrl: null })).json());
+  const row = await db.selectFrom('projects').select(['slack_webhook_ciphertext', 'slack_webhook_key_id']).where('id', '=', pid).executeTakeFirstOrThrow();
+  assert.ok(row.slack_webhook_ciphertext && !row.slack_webhook_ciphertext.toString('latin1').includes('hooks.slack.com'), 'no plaintext at rest');
+  assert.equal(row.slack_webhook_key_id, 'dev:v1');
+  assert.equal(await decryptingSlackWebhookSource(TEST_CIPHER)(db, { id: pid }), SLACK);
+
+  const got = await callWith(writesApp, alice, 'PATCH', `/projects/${pid}`, { name: 'Again' });
+  assert.ok(ProjectSchema.parse(got.json()).slackWebhookConfigured, 'other fields leave it alone');
+
+  const cleared = ProjectSchema.parse((await callWith(writesApp, alice, 'PATCH', `/projects/${pid}`, { slackWebhookUrl: null })).json());
   assert.equal(cleared.slackWebhookConfigured, false);
+  const gone = await db.selectFrom('projects').select(['slack_webhook_ciphertext', 'slack_webhook_key_id']).where('id', '=', pid).executeTakeFirstOrThrow();
+  assert.deepEqual(gone, { slack_webhook_ciphertext: null, slack_webhook_key_id: null });
+
+  // Another user's project: the same 404, nothing written.
+  const mallory = await seedUser(db, users);
+  const res = await callWith(writesApp, mallory, 'PATCH', `/projects/${pid}`, { slackWebhookUrl: SLACK });
+  assert.equal(res.statusCode, 404);
+  assert.equal(await decryptingSlackWebhookSource(TEST_CIPHER)(db, { id: pid }), null);
+});
+
+test('SECURITY: without a cipher the Slack URL is refused, never stored in plain text; clearing still works', async () => {
+  const alice = await seedUser(db, users);
+  const pid = await seedProject(db, alice.userId, { slack: SLACK });
+  const res = await call(alice, 'PATCH', `/projects/${pid}`, { slackWebhookUrl: SLACK });
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.json().error.code, 'validation_error');
+  const cleared = await call(alice, 'PATCH', `/projects/${pid}`, { slackWebhookUrl: null });
+  assert.equal(ProjectSchema.parse(cleared.json()).slackWebhookConfigured, false);
+});
+
+test('PATCH /projects/:id: updates, Slack URL validated, strict body', async () => {
+  const alice = await seedUser(db, users);
+  const pid = await seedProject(db, alice.userId);
+  const ok = await call(alice, 'PATCH', `/projects/${pid}`, { name: '  Renamed  ', pollEnabled: false });
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.deepEqual([ProjectSchema.parse(ok.json()).name, ProjectSchema.parse(ok.json()).pollEnabled], ['Renamed', false]);
 
   for (const body of [
     {},

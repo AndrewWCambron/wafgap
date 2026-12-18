@@ -160,9 +160,11 @@ export class WafgapStack extends Stack {
     secret.grantRead(worker);
     queue.grantSendMessages(api);
     queue.grantSendMessages(worker);
-    // Credentials are bound to { purpose: 'waf-credential', projectId } (DECISIONS #31): the API
-    // only encrypts (POST /projects), only the worker decrypts (poll_project).
-    const purpose = { StringEquals: { 'kms:EncryptionContext:purpose': 'waf-credential' } };
+    // Secrets are bound to { purpose, projectId } (DECISIONS #31/#53): Cloudflare tokens
+    // ('waf-credential') and Slack webhook URLs ('slack-webhook'). The API only encrypts
+    // (POST /projects, PATCH /projects/:id), only the worker decrypts (poll_project, notify_finding).
+    // A list in StringEquals matches any one of the values.
+    const purpose = { StringEquals: { 'kms:EncryptionContext:purpose': ['waf-credential', 'slack-webhook'] } };
     api.addToRolePolicy(new iam.PolicyStatement({ actions: ['kms:Encrypt'], resources: [key.keyArn], conditions: purpose }));
     worker.addToRolePolicy(new iam.PolicyStatement({ actions: ['kms:Decrypt'], resources: [key.keyArn], conditions: purpose }));
 

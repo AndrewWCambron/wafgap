@@ -127,7 +127,8 @@ export interface Projects {
   name: string;
   poll_enabled: Generated<boolean>;
   provider: string;
-  slack_webhook_url: string | null;
+  slack_webhook_ciphertext: Buffer | null;
+  slack_webhook_key_id: string | null;
   updated_at: Generated<Timestamp>;
   user_id: string;
 }
