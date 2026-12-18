@@ -2,11 +2,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PRIVACY_MD } from "../content/privacy";
+import { TERMS_MD } from "../content/terms";
 import { parseInline, parseMarkdown } from "../lib/markdown";
 
-test("the /privacy page shows the current PRIVACY.md (run pnpm --filter @wafgap/web gen:privacy)", () => {
-  assert.equal(PRIVACY_MD, readFileSync(new URL("../../../PRIVACY.md", import.meta.url), "utf8"));
-});
+const DOCS = { "PRIVACY.md": PRIVACY_MD, "TERMS.md": TERMS_MD };
+
+for (const [file, md] of Object.entries(DOCS)) {
+  test(`the web app shows the current ${file} (run pnpm --filter @wafgap/web gen:legal)`, () => {
+    assert.equal(md, readFileSync(new URL(`../../../${file}`, import.meta.url), "utf8"));
+  });
+}
 
 test("markdown: headings, paragraphs, lists and tables", () => {
   const b = parseMarkdown("# T\n\nline one\nline two\n\n- a\n- **b**\n\n| H1 | H2 |\n|---|---|\n| x | `y` |\n");
@@ -24,16 +29,23 @@ test("SECURITY: markdown links only to https: and mailto:", () => {
   }
 });
 
-test("PRIVACY.md parses: every block renders and every link is allowed", () => {
-  const blocks = parseMarkdown(PRIVACY_MD);
-  assert.ok(blocks.length > 20);
-  const raw = [...PRIVACY_MD.matchAll(/\]\(([^)\s]+)\)/g)].map((m) => m[1]);
-  assert.ok(raw.every((h) => h!.startsWith("https://") || h!.startsWith("mailto:")), "PRIVACY.md links must be https: or mailto: (relative ones would be dropped)");
-});
+for (const [file, md] of Object.entries(DOCS)) {
+  test(`${file} parses: every block renders and every link is allowed`, () => {
+    const blocks = parseMarkdown(md);
+    assert.ok(blocks.length > 20);
+    const raw = [...md.matchAll(/\]\(([^)\s]+)\)/g)].map((m) => m[1]);
+    assert.ok(raw.every((h) => h!.startsWith("https://") || h!.startsWith("mailto:")), `${file} links must be https: or mailto: (relative ones would be dropped)`);
+  });
 
-test("PRIVACY.md: no raw markdown left in rendered text (formatting doesn't nest)", () => {
-  for (const b of parseMarkdown(PRIVACY_MD)) {
-    const inl = b.t === "list" ? b.items.flat() : b.t === "table" ? [...b.head, ...b.rows.flat()].flat() : b.content;
-    for (const i of inl) assert.ok(!/\]\(|\*\*/.test(i.v), `raw markdown in: ${i.v}`);
-  }
+  test(`${file}: no raw markdown left in rendered text (formatting doesn't nest)`, () => {
+    for (const b of parseMarkdown(md)) {
+      const inl = b.t === "list" ? b.items.flat() : b.t === "table" ? [...b.head, ...b.rows.flat()].flat() : b.content;
+      for (const i of inl) assert.ok(!/\]\(|\*\*/.test(i.v), `raw markdown in: ${i.v}`);
+    }
+  });
+}
+
+test("PRIVACY.md and TERMS.md link to each other", () => {
+  assert.ok(PRIVACY_MD.includes("https://app.wafgap.com/terms"));
+  assert.ok(TERMS_MD.includes("https://app.wafgap.com/privacy"));
 });

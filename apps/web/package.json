@@ -9,7 +9,7 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit -p tsconfig.json",
     "test": "node --import tsx --test test/*.test.ts",
-    "gen:privacy": "node scripts/gen-privacy.mjs"
+    "gen:legal": "node scripts/gen-legal.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.15.0",

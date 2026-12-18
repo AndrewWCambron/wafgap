@@ -80,7 +80,7 @@ WAFGap holds Cloudflare tokens and reads customers' source code, so it's a targe
 
 Also: client IPs are never requested or stored, request bodies aren't available, and events are deleted after 30 days. Plain code makes every gating decision (matching, classification, caps, dedupe); the LLM only judges, and its verdict never hides raw counts.
 
-**Found a vulnerability?** Please report it privately: see [SECURITY.md](SECURITY.md). What we store and for how long: [PRIVACY.md](PRIVACY.md).
+**Found a vulnerability?** Please report it privately: see [SECURITY.md](SECURITY.md). What we store and for how long: [PRIVACY.md](PRIVACY.md). Terms for the hosted service: [TERMS.md](TERMS.md).
 
 ## Development
 
