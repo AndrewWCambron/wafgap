@@ -18,6 +18,8 @@ import { getProjectForJob, type Project } from '../db/projects.js';
 import type { GitHubClient, GitHubIssue } from '../github/client.js';
 import { hasMarker, ISSUE_COMMENTS, ISSUE_LABEL, issueBody, issueTitle } from '../notify/issue.js';
 import { slackMessage, type SlackPoster } from '../notify/slack.js';
+import { CredentialDecryptError } from '../crypto/cipher.js';
+import type { SlackWebhookSource } from '../crypto/index.js';
 import { isRepoFullName } from '../github/paths.js';
 import type { Job } from './queue.js';
 
@@ -43,7 +45,8 @@ export type IssueGitHub = Pick<
 >;
 
 /** What happened on Slack. */
-export type SlackOutcome = 'off' | 'posted' | 'already_posted' | 'rejected' | 'rearmed' | 'nothing';
+/** 'undecryptable': the stored URL doesn't decrypt for this project (wrong key or tampered); never retried. */
+export type SlackOutcome = 'off' | 'posted' | 'already_posted' | 'rejected' | 'rearmed' | 'nothing' | 'undecryptable';
 
 export interface NotifyResult {
   issue: NotifyOutcome;
@@ -57,6 +60,8 @@ export interface NotifyDeps {
   /** null: GitHub isn't configured (local); issues are skipped, Slack still works. */
   github: IssueGitHub | null;
   postSlack: SlackPoster;
+  /** The decrypted webhook URL (crypto/decryptingSlackWebhookSource), read only when about to post. */
+  getSlackWebhook: SlackWebhookSource;
   now: () => Date;
   /** Dashboard origin for the issue's link back; null: no link. */
   appUrl: string | null;
@@ -101,7 +106,7 @@ export async function notifyFinding(job: NotifyJob, deps: NotifyDeps): Promise<N
  * posts again. Closing doesn't post. Public repos too: the channel is the team's own.
  */
 async function syncSlack(db: Database, project: Project, f: NotifyFinding, deps: NotifyDeps): Promise<Pick<NotifyResult, 'slack' | 'slackStatus'>> {
-  if (!project.slackWebhookUrl) return { slack: 'off' };
+  if (!project.slackConfigured) return { slack: 'off' };
   const wanted = wantedIssue(f);
   if (!wanted.open) {
     if (f.slackNotifiedAt === null) return { slack: 'nothing' };
@@ -110,7 +115,16 @@ async function syncSlack(db: Database, project: Project, f: NotifyFinding, deps:
   }
   if (f.slackNotifiedAt !== null) return { slack: 'already_posted' };
   const issueUrl = f.githubIssueNumber !== null && isRepoFullName(project.githubRepo) ? `https://github.com/${project.githubRepo}/issues/${f.githubIssueNumber}` : null;
-  const res = await deps.postSlack(project.slackWebhookUrl, slackMessage(f, { appUrl: deps.appUrl, issueUrl }));
+  let webhookUrl: string | null;
+  try {
+    webhookUrl = await deps.getSlackWebhook(db, project);
+  } catch (err) {
+    if (!(err instanceof CredentialDecryptError)) throw err; // KMS outage: retried
+    await touchNotified(db, project.id, f.id, deps.now());
+    return { slack: 'undecryptable' };
+  }
+  if (!webhookUrl) return { slack: 'off' }; // removed since the project was loaded
+  const res = await deps.postSlack(webhookUrl, slackMessage(f, { appUrl: deps.appUrl, issueUrl }));
   if (!res.ok) {
     // Permanent (revoked webhook, archived channel): not retried now; the daily sweep tries again.
     await touchNotified(db, project.id, f.id, deps.now());

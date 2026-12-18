@@ -8,7 +8,8 @@ import type { GitHubIssue, InstallationRepo } from '../src/github/client.js';
 import { isOurIssue, notifyFinding, wantedIssue, type IssueGitHub } from '../src/jobs/notifyFinding.js';
 import type { Job, JobQueue } from '../src/jobs/queue.js';
 import { codeBlock, hasMarker, issueBody, issueMarker, issueTitle, MAX_ISSUE_BODY, type IssueFinding } from '../src/notify/issue.js';
-import { seedProject, seedUser, testApp, type SeededUser } from './helpers/api.js';
+import { seedProject, seedUser, TEST_CIPHER, testApp, type SeededUser } from './helpers/api.js';
+import { decryptingSlackWebhookSource } from '../src/crypto/index.js';
 
 const apiCall = (app: ReturnType<typeof testApp>, u: SeededUser, method: 'GET' | 'PATCH', url: string, payload?: unknown) =>
   app.inject({ method, url, headers: u.headers, ...(payload !== undefined ? { payload: payload as object } : {}) });
@@ -246,7 +247,7 @@ async function setup(opts: Parameters<typeof fakeGitHub>[0] & { slack?: boolean;
   const full = (findingId: string, pid = projectId) =>
     notifyFinding(
       { type: 'notify_finding', projectId: pid, findingId },
-      { db, github: opts.noGitHub ? null : fake.gh, postSlack, now: () => NOW, appUrl: 'https://app.wafgap.com' },
+      { db, github: opts.noGitHub ? null : fake.gh, postSlack, getSlackWebhook: decryptingSlackWebhookSource(TEST_CIPHER), now: () => NOW, appUrl: 'https://app.wafgap.com' },
     );
   const run = async (findingId: string, pid = projectId) => (await full(findingId, pid)).issue;
   const row = (id: string) => db.selectFrom('findings').select(['github_issue_number', 'notified_at']).where('id', '=', id).executeTakeFirstOrThrow();
@@ -544,6 +545,27 @@ test('Slack: no webhook → never posts; a rejected webhook is recorded, not ret
   const slackOnly = { issues: false, slack: true };
   assert.deepEqual(await findingsToNotify(db, r.projectId, NOW, slackOnly), [], 'not every poll');
   assert.deepEqual(await findingsToNotify(db, r.projectId, new Date(NOW.getTime() + 25 * 3600 * 1000), slackOnly), [f]);
+});
+
+test('SECURITY: the webhook is decrypted for its own project; a moved or undecryptable one never posts', async () => {
+  const a = await setup({ slack: true });
+  const fa = await seedFinding(a.projectId);
+  assert.deepEqual(await a.full(fa), { issue: 'created', slack: 'posted' });
+  assert.equal(a.posts[0]!.url, WEBHOOK, 'decrypted right before the POST');
+
+  // b's row holds a copy of a's ciphertext (DB tampering, a bad migration): bound to a, so refused.
+  const b = await setup({ slack: true });
+  const moved = await db.selectFrom('projects').select(['slack_webhook_ciphertext', 'slack_webhook_key_id']).where('id', '=', a.projectId).executeTakeFirstOrThrow();
+  await db.updateTable('projects').set(moved).where('id', '=', b.projectId).execute();
+  await db.updateTable('projects').set({ github_issues_enabled: false }).where('id', '=', b.projectId).execute();
+  const fb = await seedFinding(b.projectId);
+  const r = await b.full(fb);
+  assert.deepEqual(r, { issue: 'disabled', slack: 'undecryptable' });
+  assert.equal(b.posts.length, 0);
+  assert.equal(await b.slackAt(fb), null, 'not marked posted');
+  assert.ok(!JSON.stringify(r).includes('hooks.slack.com'));
+  const slackOnly = { issues: false, slack: true };
+  assert.deepEqual(await findingsToNotify(db, b.projectId, NOW, slackOnly), [], 'not retried on every poll');
 });
 
 test("SECURITY: Slack never posts for another project's finding", async () => {

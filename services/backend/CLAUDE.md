@@ -15,7 +15,7 @@ src/
   deps.ts             buildApiDeps / buildWorkerDeps: config (+ the JSON secret via aws/secrets.ts withSecrets) → clients, once per Lambda instance (module scope)
   db/                 kysely instance, generated types, repositories (snake ↔ camel mapping here)
   auth/               Clerk JWT verification → { userId }; requireProject()
-  crypto/             TokenCipher: KmsTokenCipher (prod), DevTokenCipher (local, refuses NODE_ENV=production); createTokenCipher(config); decryptingTokenSource(db, cipher) for jobs. Always pass { projectId }
+  crypto/             TokenCipher: KmsTokenCipher (prod), DevTokenCipher (local, refuses NODE_ENV=production); createTokenCipher(config); decryptingTokenSource(db, cipher) and decryptingSlackWebhookSource(cipher) for jobs. Always pass { projectId, purpose } ('waf-credential' or 'slack-webhook')
   github/             createGitHubClient: app JWT, repo-scoped cached installation tokens, getInstallation/getHeadSha/getTree/getFileAtRef (validated inputs, capped responses); webhook signature check. Pass ids, never tokens
   cloudflare/         wires createCloudflareClient (@wafgap/cloudflare: fetch, pagination, retries) with the decrypted token
   llm/                provider client implementing analyzer's interface; anthropic.ts: keyless auth (STS web identity token → Anthropic federation, DECISIONS #50) or LLM_API_KEY

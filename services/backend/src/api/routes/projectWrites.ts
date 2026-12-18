@@ -108,7 +108,7 @@ export function projectWriteRoutes(
 
     // The id comes first so the ciphertext is bound to it (encryption context / AAD).
     const id = randomUUID();
-    const credential = await writes.cipher.encrypt(body.cloudflare.apiToken, { projectId: id });
+    const credential = await writes.cipher.encrypt(body.cloudflare.apiToken, { projectId: id, purpose: 'waf-credential' });
     const project = await insertProject(db, {
       id,
       userId,

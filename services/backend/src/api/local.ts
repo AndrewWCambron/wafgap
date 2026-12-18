@@ -11,7 +11,7 @@ import { buildApp, loggerOptions } from './app.js';
 import { createGitHubClient } from '../github/client.js';
 import { createGitHubOAuth } from '../github/oauth.js';
 import { createCloudflareClient } from '@wafgap/cloudflare';
-import { createTokenCipher, decryptingTokenSource, type TokenCipher } from '../crypto/index.js';
+import { createTokenCipher, decryptingSlackWebhookSource, decryptingTokenSource, type TokenCipher } from '../crypto/index.js';
 import { inlineJobQueue, type Job } from '../jobs/queue.js';
 import { createRepoReader } from '../github/repo.js';
 import { createLlm } from '../llm/anthropic.js';
@@ -68,6 +68,7 @@ if (cipher) {
     queue,
     createCfClient,
     getCfToken: decryptingTokenSource(db, cipher),
+    getSlackWebhook: decryptingSlackWebhookSource(cipher),
     repo: github ? createRepoReader(github.client) : null,
     llm: runAnalysis ? createLlm({ apiKey: process.env.LLM_API_KEY || undefined, model: config.LLM_MODEL }) : null,
     osv: createOsvClient(),

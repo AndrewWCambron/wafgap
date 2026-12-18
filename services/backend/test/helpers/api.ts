@@ -2,10 +2,14 @@
  * Shared API test helpers: real RS256 Clerk-style session tokens from a throwaway key, an app
  * wired to the local DB, and a user + project seeder. Not a test file (the glob is test/*.test.ts).
  */
-import { generateKeyPairSync, randomInt, randomUUID, sign } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomInt, randomUUID, sign } from 'node:crypto';
 import { buildApp } from '../../src/api/app.js';
 import { createClerkVerifier } from '../../src/auth/verify.js';
 import type { Database } from '../../src/db/client.js';
+import { DevTokenCipher } from '../../src/crypto/index.js';
+
+/** The cipher seeded secrets (Slack webhook URLs) are encrypted with. */
+export const TEST_CIPHER = new DevTokenCipher(randomBytes(32).toString('base64'));
 
 export const ISSUER = 'https://test-instance.clerk.accounts.dev';
 export const WEB = 'http://localhost:3000';
@@ -53,9 +57,13 @@ export async function seedProject(db: Database, userId: string, over: { slack?: 
       github_installation_id: installationId,
       github_repo: `me/r-${randomUUID().slice(0, 8)}`,
       hostnames: ['seed.example.com'],
-      slack_webhook_url: over.slack ?? null,
     })
     .returning('id')
     .executeTakeFirstOrThrow();
+  if (over.slack) {
+    // Stored the way the API stores it: encrypted, bound to this project (DECISIONS #53).
+    const s = await TEST_CIPHER.encrypt(over.slack, { projectId: p.id, purpose: 'slack-webhook' });
+    await db.updateTable('projects').set({ slack_webhook_ciphertext: s.ciphertext, slack_webhook_key_id: s.keyId }).where('id', '=', p.id).execute();
+  }
   return p.id;
 }

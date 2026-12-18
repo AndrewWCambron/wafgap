@@ -31,11 +31,12 @@ import {
 } from '../../db/lists.js';
 import { deleteProject, listProjectsForUser, updateProject } from '../../db/projects.js';
 import { projectUsage, type UsageLimits } from '../../db/usage.js';
-import { NotFoundError } from '../../errors.js';
+import { NotFoundError, ValidationError } from '../../errors.js';
 import { dependencyFindingDto, eventDto, findingDto, projectDto, scanDto } from '../dto.js';
 import { decodeCursor } from '../pagination.js';
 import { parse } from '../validate.js';
 import type { JobQueue } from '../../jobs/queue.js';
+import type { TokenCipher } from '../../crypto/cipher.js';
 
 const ProjectParams = z.object({ id: z.string().max(100) });
 const ChildParams = z.object({ id: z.string().max(100), fid: z.string().max(100) });
@@ -49,7 +50,7 @@ function childId(fid: string): string {
 
 export function projectRoutes(
   app: FastifyInstance,
-  deps: { db: Database; writes?: { queue: JobQueue } | undefined; limits: UsageLimits; now: () => Date },
+  deps: { db: Database; writes?: { queue: JobQueue; cipher: TokenCipher } | undefined; limits: UsageLimits; now: () => Date },
 ): void {
   const { db } = deps;
   const userId = (req: { auth: { userId: string } | null }) => req.auth!.userId;
@@ -71,8 +72,16 @@ export function projectRoutes(
 
   app.patch('/projects/:id', async (req) => {
     const project = await load(req);
-    const body = parse(UpdateProjectBodySchema, req.body);
-    const updated = await updateProject(db, userId(req), project.id, body);
+    const { slackWebhookUrl, ...rest } = parse(UpdateProjectBodySchema, req.body);
+    // The URL is a credential (THREAT_MODEL T7): encrypted here, bound to this project, and never
+    // stored in plain text. Without a cipher (local, no DEV_TOKEN_KEY) it can't be set at all.
+    let slackWebhook: { ciphertext: Buffer; keyId: string } | null | undefined;
+    if (slackWebhookUrl === null) slackWebhook = null;
+    else if (slackWebhookUrl !== undefined) {
+      if (!deps.writes) throw new ValidationError('slackWebhookUrl: Slack notifications are not available on this server');
+      slackWebhook = await deps.writes.cipher.encrypt(slackWebhookUrl, { projectId: project.id, purpose: 'slack-webhook' });
+    }
+    const updated = await updateProject(db, userId(req), project.id, { ...rest, ...(slackWebhook !== undefined ? { slackWebhook } : {}) });
     if (!updated) throw new NotFoundError('project not found');
     return projectDto(updated);
   });
@@ -119,7 +128,7 @@ export function projectRoutes(
     const row = await setFindingStatus(db, project.id, childId(fid), status);
     if (!row) throw new NotFoundError('finding not found');
     // The issue follows the triage (close, or reopen) and Slack re-arms. Only the worker calls out.
-    const channelOn = project.githubIssuesEnabled || project.slackWebhookUrl !== null;
+    const channelOn = project.githubIssuesEnabled || project.slackConfigured;
       const hasState = row.github_issue_number !== null || row.slack_notified_at !== null;
       if (deps.writes && channelOn && (hasState || (status === 'open' && row.verdict === 'likely_exposed'))) {
       await deps.writes.queue.enqueue({ type: 'notify_finding', projectId: project.id, findingId: row.id });

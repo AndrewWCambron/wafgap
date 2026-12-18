@@ -105,8 +105,8 @@ test('POST /projects: checks, encrypts the token bound to the project, never ret
 
   const stored = (await getProjectCredential(db, p.id))!;
   assert.ok(!stored.ciphertext.toString('latin1').includes(CF_TOKEN));
-  assert.equal(await cipher.decrypt(stored, { projectId: p.id }), CF_TOKEN);
-  await assert.rejects(cipher.decrypt(stored, { projectId: '00000000-0000-4000-8000-000000000000' }), 'bound to its project');
+  assert.equal(await cipher.decrypt(stored, { projectId: p.id, purpose: 'waf-credential' }), CF_TOKEN);
+  await assert.rejects(cipher.decrypt(stored, { projectId: '00000000-0000-4000-8000-000000000000', purpose: 'waf-credential' }), 'bound to its project');
   assert.ok(!(res.body + logs.join('\n')).includes(CF_TOKEN));
   assert.ok(!res.body.includes('credential') && !res.body.includes('apiToken'));
 });

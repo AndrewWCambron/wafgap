@@ -76,6 +76,7 @@ Launch tasks:
 - [x] GitHub App `wafgap`: switch installation to "Any account" (org installations link for org admins only, DECISIONS #51; switched 2026-12-17)
 - [x] Raise the account's Lambda concurrent executions quota (10 → 1000; Service Quotas, free). Requested 2026-12-17; 1000 since 2026-12-18
 - [x] Keyless LLM access: Anthropic Workload Identity Federation from the worker's AWS role, then delete the `wafgap-prod-worker` API key (DECISIONS #50; verified in production 2026-12-17, key deleted)
+- [x] Encrypt Slack webhook URLs at rest (KMS, bound to `{ purpose: 'slack-webhook', projectId }`; existing plaintext URLs dropped, owners re-enter them; DECISIONS #53)
 
 ## Later (v2+)
 - Dynamic replay against a user-provided staging URL (needs SSRF protections first, see THREAT_MODEL T7)
