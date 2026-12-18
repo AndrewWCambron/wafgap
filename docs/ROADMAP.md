@@ -87,7 +87,7 @@ Goal: a Next.js app's route handlers become findings and get verdicts, like Expr
 - [x] The prompt names the route's framework (`express` | `nextjs`; bump `PROMPT_VERSION`), carried on the `analyze_finding` job
 - [x] Next.js routes in the demo target repo (one exposed, one handled) and in `eval:demo` (2026-12-18, prompt 2026-12-18.1: 55/55, all 11 cases stable, ≈$1.14)
 - [x] Landing FAQ and docs list Next.js as supported
-- [ ] Tell users when their repo isn't supported: blocked requests that matched no route (count from `attack_events`), and a deterministic framework guess from file names and manifests when few or no routes are found (`projects.discovery` jsonb), shown as a banner on the project page
+- [x] Tell users when their repo isn't supported: when route discovery finds no routes, a notice on the project page names the framework detected from file names and manifests (`projects.discovery` jsonb) and counts the blocked requests that matched no route in 7 days. Unmatched requests alone never trigger it: scanners make them normal (DECISIONS #57)
 
 ## Later (v2+)
 - Dynamic replay against a user-provided staging URL (needs SSRF protections first, see THREAT_MODEL T7)

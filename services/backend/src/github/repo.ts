@@ -9,6 +9,9 @@ import {
   LOCKFILE_NAMES,
   MAX_DISCOVERY_FILE_BYTES,
   MAX_LOCKFILE_BYTES,
+  MAX_MANIFEST_BYTES,
+  MAX_MANIFEST_FILES,
+  MANIFEST_FILE,
   MAX_TSCONFIG_BYTES,
   MAX_TSCONFIG_FILES,
   TSCONFIG_FILE,
@@ -71,6 +74,15 @@ export function pickConfigFiles(tree: RepoTree): string[] {
     .map((f) => f.path)
     .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))
     .slice(0, MAX_TSCONFIG_FILES);
+}
+
+/** Dependency manifests for framework detection (package.json, requirements*.txt, …), shallowest first. Capped. */
+export function pickManifestFiles(tree: RepoTree): string[] {
+  return tree.files
+    .filter((f) => MANIFEST_FILE.test(f.path) && !inSkippedDir(f.path) && f.size <= MAX_MANIFEST_BYTES)
+    .map((f) => f.path)
+    .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))
+    .slice(0, MAX_MANIFEST_FILES);
 }
 
 export function pickLockfiles(tree: RepoTree): string[] {
@@ -149,6 +161,11 @@ export function createRepoReader(gh: GitHubClient) {
     /** Specific files at `sha` (the analysis files), size-capped. Missing files are left out. */
     files(ref: RepoRef, sha: string, paths: readonly string[]): Promise<SourceFile[]> {
       return readFiles(ref, sha, paths, MAX_DISCOVERY_FILE_BYTES);
+    },
+
+    /** Dependency manifests in a snapshot's tree (only read when discovery found no routes). */
+    manifests(ref: RepoRef, snapshot: RepoSnapshot): Promise<SourceFile[]> {
+      return readFiles(ref, snapshot.sha, pickManifestFiles(snapshot.tree), MAX_MANIFEST_BYTES);
     },
 
     /** Lockfiles in the tree at `sha`. */

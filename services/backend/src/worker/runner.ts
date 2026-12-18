@@ -2,10 +2,11 @@
  * Runs one job. Shared by the SQS worker (M5) and dev:api's in-process queue, so local scans do
  * exactly what production does. Dependencies are passed in (CLAUDE.md: jobs take their deps).
  */
-import { discoverRoutes, type LlmClient, type RouteDef } from '@wafgap/analyzer';
+import { detectFrameworks, discoverRoutes, type LlmClient, type RouteDef } from '@wafgap/analyzer';
 import type { CloudflareClient } from '@wafgap/cloudflare';
 import type { OsvClient } from '@wafgap/osv';
 import type { Database } from '../db/client.js';
+import { saveDiscovery } from '../db/coverage.js';
 import { unanalyzedFindingIds } from '../db/analysis.js';
 import { getProjectForJob, type Project } from '../db/projects.js';
 import { NotFoundError } from '../errors.js';
@@ -56,6 +57,22 @@ export interface WorkerDeps {
 export function createJobRunner(deps: WorkerDeps): (job: Job) => Promise<void> {
   const { db, now, queue, log } = deps;
 
+  /**
+   * M8 (DECISIONS #57): store what discovery found, for the project page. Manifests are read only
+   * when no routes were found, to name the framework. Best effort: a failure here is logged and
+   * never fails the poll.
+   */
+  async function recordDiscovery(project: Project, snap: RepoSnapshot, found: readonly RouteDef[]) {
+    try {
+      const counts = { express: 0, nextjs: 0 };
+      for (const r of found) counts[r.framework ?? 'express']++;
+      const detected = found.length === 0 && deps.repo ? detectFrameworks(snap.tree.files.map((f) => f.path), await deps.repo.manifests(project, snap)) : [];
+      await saveDiscovery(db, project.id, { checkedAt: now().toISOString(), commitSha: snap.sha, routes: counts, detected });
+    } catch (err) {
+      log('discovery summary not saved', { projectId: project.id, error: (err as Error).constructor?.name ?? 'Error' });
+    }
+  }
+
   async function poll(job: Extract<Job, { type: 'poll_project' }>) {
     let snapshot: RepoSnapshot | null = null;
     let routes: RouteDef[] = [];
@@ -66,10 +83,12 @@ export function createJobRunner(deps: WorkerDeps): (job: Job) => Promise<void> {
         log('poll_project: default branch not found', { projectId: project.id });
         return [];
       }
-      snapshot = await deps.repo.snapshot(project, sha);
-      const discovered = discoverRoutes(snapshot.sources);
+      const snap = await deps.repo.snapshot(project, sha);
+      snapshot = snap;
+      const discovered = discoverRoutes(snap.sources);
       routes = discovered.routes;
-      log('routes discovered', { projectId: project.id, routes: routes.length, warnings: discovered.warnings.length, skippedSources: snapshot.skippedSources });
+      log('routes discovered', { projectId: project.id, routes: routes.length, warnings: discovered.warnings.length, skippedSources: snap.skippedSources });
+      await recordDiscovery(project, snap, routes);
       return routes;
     };
     let result;

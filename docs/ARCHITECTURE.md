@@ -229,6 +229,7 @@ DELETE /projects/:id                     deletes the encrypted token, events and
 POST   /projects/:id/scans               manual scan → 202 (429: one at a time, 1 per 10 min)
 GET    /projects/:id/scans?cursor&limit
 GET    /projects/:id/usage               today's analyses vs the project limit, findings vs the findings limit (counts only)
+GET    /projects/:id/coverage            last route-discovery summary (routes per framework; frameworks detected when none) + blocked requests in 7 days that matched no route (M8)
 GET    /projects/:id/events?cursor&limit&path&attackClass&since&until (?findingId= for one finding's events)
 GET    /projects/:id/findings?cursor&limit&verdict&status&path
 GET    /projects/:id/findings/:fid       one finding (404 if not in the user's project)

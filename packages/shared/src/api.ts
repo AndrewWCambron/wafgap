@@ -104,6 +104,35 @@ export const ProjectUsageSchema = z.object({
 });
 export type ProjectUsage = z.infer<typeof ProjectUsageSchema>;
 
+/**
+ * projects.discovery (M8, DECISIONS #57): the worker's last route-discovery summary for the repo.
+ * `detected` (framework ids from file names and manifests) is only filled when no routes were found.
+ */
+export const RepoDiscoverySchema = z.object({
+  checkedAt: IsoDate,
+  commitSha: z.string().regex(/^[0-9a-f]{40}$/),
+  routes: z.object({ express: z.number().int().nonnegative(), nextjs: z.number().int().nonnegative() }),
+  detected: z.array(z.string().regex(/^[a-z]{1,32}$/)).max(32),
+});
+export type RepoDiscovery = z.infer<typeof RepoDiscoverySchema>;
+
+/** GET /projects/:id/coverage (M8): can WAFGap analyze this repo, and what went unmatched. */
+export const ProjectCoverageSchema = z.object({
+  windowDays: z.number().int().positive(),
+  /** Blocked requests in the window, and how many matched no route in the repo. */
+  blockedRequests: z.object({ total: z.number().int().nonnegative(), unmatched: z.number().int().nonnegative() }),
+  /** null until a poll with events has read the repo. */
+  discovery: z
+    .object({
+      checkedAt: IsoDate,
+      commitSha: z.string(),
+      routes: z.object({ express: z.number().int().nonnegative(), nextjs: z.number().int().nonnegative() }),
+      detected: z.array(z.object({ id: z.string(), name: z.string(), supported: z.boolean() })),
+    })
+    .nullable(),
+});
+export type ProjectCoverage = z.infer<typeof ProjectCoverageSchema>;
+
 export const UpdateProjectBodySchema = z
   .strictObject({
     name: z.string().trim().min(1).max(100).optional(),
