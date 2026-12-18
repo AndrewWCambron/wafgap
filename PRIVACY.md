@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 2026-12-17
+Last updated: 2026-12-18
 
 WAFGap ("we") is a service that reads the attacks Cloudflare's WAF blocked on your site, matches them to the routes in your GitHub repository, and checks whether your code would have handled them without the WAF. This page explains what data we collect to do that, where it goes, how long we keep it, and how to delete it. It describes what the code in this repository does; if the two ever disagree, the code is a bug to fix and we'll correct it.
 
@@ -18,7 +18,7 @@ Questions or requests: [privacy@wafgap.com](mailto:privacy@wafgap.com). Security
 
 **Scans.** When each poll ran, how many events and analyses it involved, and LLM token counts.
 
-**Your source code is not stored.** For each analysis we read the route's handler file and up to three local files it imports from GitHub, at a specific commit, and keep them only in memory while the job runs. What we keep is the file paths, line numbers, a short note per reference, and a fingerprint (hash) to know when the code changed.
+**Your source code is not stored.** To find your routes, we read your repository's source files from GitHub (at most 300 files / 8 MB per commit) and parse them without running them; to check dependencies, we read your lockfiles. For each analysis we read the route's handler file and up to three local files it imports, at a specific commit. All of this is kept only in memory while the job runs (and briefly reused by the next jobs on the same server for the same commit), and only the handler and its imports are sent to Anthropic. What we keep is the file paths, line numbers, a short note per reference, and a fingerprint (hash) to know when the code changed.
 
 ## Where your data goes
 
