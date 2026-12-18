@@ -1,5 +1,6 @@
 /**
- * Dev-only: read a local checkout's source files for route discovery.
+ * Dev-only: read a local checkout's source files for route discovery, plus tsconfig/jsconfig
+ * files for import aliases.
  * The repo is untrusted: symlinks are never followed (they could point outside the checkout),
  * and the same size/count limits as discovery apply.
  */
@@ -10,6 +11,8 @@ import {
   MAX_DISCOVERY_FILES,
   MAX_DISCOVERY_FILE_BYTES,
   MAX_LOCKFILE_BYTES,
+  MAX_TSCONFIG_BYTES,
+  TSCONFIG_FILE,
   type SourceFile,
 } from '@wafgap/analyzer';
 
@@ -28,9 +31,10 @@ export async function readRepoSources(root: string): Promise<SourceFile[]> {
         if (!SKIP_DIRS.has(entry.name)) dirs.push(full);
         continue;
       }
-      if (!entry.isFile() || !SOURCE_EXT.test(entry.name)) continue;
+      const isConfig = TSCONFIG_FILE.test(entry.name);
+      if (!entry.isFile() || !(SOURCE_EXT.test(entry.name) || isConfig)) continue;
       const st = await lstat(full);
-      if (st.size > MAX_DISCOVERY_FILE_BYTES) continue;
+      if (st.size > (isConfig ? MAX_TSCONFIG_BYTES : MAX_DISCOVERY_FILE_BYTES)) continue;
       files.push({ path: relative(root, full).split(sep).join('/'), content: await readFile(full, 'utf8') });
       if (files.length >= MAX_DISCOVERY_FILES) break;
     }

@@ -17,6 +17,9 @@ Files:
 - `discovery/express.ts`: `discoverExpressRoutes(files)` → `{ routes, warnings }`. @babel/parser, parse only (never executes repo code); tracks express()/Router() bindings, follows `use()` mounts across CJS/ESM files; falls back to `app`/`router`/`*Router` receivers with an `untracked_receiver` warning.
 - `discovery/nextjs.ts`: `discoverNextRoutes(files)` → `{ routes, warnings }` (DECISIONS #55). File-system routing: App Router `route.{js,jsx,ts,tsx}` method exports (GET also yields HEAD) and Pages Router `pages/api/**` default exports (`ALL`). App roots from `next.config.*` (literal `basePath` only); `[id]` → `:id`, `[...x]` → `:x/*`, `[[...x]]` → `*`; `(group)`/`@slot` dropped, `_private` skipped.
 - `discovery/discover.ts`: `discoverRoutes(files)`, the entry point the backend uses: runs every discoverer, merges routes (tagged with `framework`) and dedupes warnings (DECISIONS #56).
+- `discovery/analysis-files.ts`: `analysisFiles(handler, files, max)`: the handler, then the repo files it imports directly (relative imports and tsconfig/jsconfig aliases), in order, up to `MAX_FILES`.
+- `discovery/aliases.ts`: `createImportResolver(files, known)`: tsconfig/jsconfig `paths` + `baseUrl` (nearest config, relative `extends`, longest prefix). JSONC parsed with `stripJsonc`, validated with zod, capped (`MAX_TSCONFIG_BYTES`, pattern/target/hop limits). Targets that climb out of the repo resolve to nothing.
+- `discovery/modules.ts`: module resolution over the repo's file list (`resolveStem`, `resolveModule`, `joinWithin`).
 - `discovery/ast.ts`: shared Babel helpers (`parseSource`, iterative `walk`, `unwrap`, `parserPlugins`).
 - `discovery/paths.ts`: Express 4/5 path syntax → `matchRoute` patterns (`*splat` → `*`, `{/:id}` and `:id?` expand to both variants, regex paths rejected).
 

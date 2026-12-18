@@ -9,6 +9,9 @@ import {
   LOCKFILE_NAMES,
   MAX_DISCOVERY_FILE_BYTES,
   MAX_LOCKFILE_BYTES,
+  MAX_TSCONFIG_BYTES,
+  MAX_TSCONFIG_FILES,
+  TSCONFIG_FILE,
   type SourceFile,
 } from '@wafgap/analyzer';
 import type { GitHubClient, RepoTree } from './client.js';
@@ -33,6 +36,7 @@ export interface RepoRef {
 
 export interface RepoSnapshot {
   sha: string;
+  /** Source files, plus tsconfig/jsconfig files (read for import aliases, ignored by discovery). */
   sources: SourceFile[];
   /** Source files left out by the caps (count). */
   skippedSources: number;
@@ -58,6 +62,15 @@ export function pickSourceFiles(tree: RepoTree): { paths: string[]; skipped: num
     bytes += f.size;
   }
   return { paths, skipped: candidates.length - paths.length };
+}
+
+/** tsconfig/jsconfig files, shallowest first, so analyses can follow `@/…` imports. Capped. */
+export function pickConfigFiles(tree: RepoTree): string[] {
+  return tree.files
+    .filter((f) => TSCONFIG_FILE.test(f.path) && !inSkippedDir(f.path) && f.size <= MAX_TSCONFIG_BYTES)
+    .map((f) => f.path)
+    .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))
+    .slice(0, MAX_TSCONFIG_FILES);
 }
 
 export function pickLockfiles(tree: RepoTree): string[] {
@@ -121,8 +134,11 @@ export function createRepoReader(gh: GitHubClient) {
       const p = (async () => {
         const tree = await gh.getTree(ref.githubInstallationId, ref.githubRepo, sha);
         const { paths, skipped } = pickSourceFiles(tree);
-        const sources = await readFiles(ref, sha, paths, MAX_DISCOVERY_FILE_BYTES);
-        return { sha, sources, skippedSources: skipped, tree };
+        const [sources, configs] = await Promise.all([
+          readFiles(ref, sha, paths, MAX_DISCOVERY_FILE_BYTES),
+          readFiles(ref, sha, pickConfigFiles(tree), MAX_TSCONFIG_BYTES),
+        ]);
+        return { sha, sources: [...sources, ...configs], skippedSources: skipped, tree };
       })();
       cache.set(key, p);
       p.catch(() => cache.delete(key));
