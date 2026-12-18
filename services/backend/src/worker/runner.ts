@@ -2,7 +2,7 @@
  * Runs one job. Shared by the SQS worker (M5) and dev:api's in-process queue, so local scans do
  * exactly what production does. Dependencies are passed in (CLAUDE.md: jobs take their deps).
  */
-import { discoverExpressRoutes, type LlmClient, type RouteDef } from '@wafgap/analyzer';
+import { discoverRoutes, type LlmClient, type RouteDef } from '@wafgap/analyzer';
 import type { CloudflareClient } from '@wafgap/cloudflare';
 import type { OsvClient } from '@wafgap/osv';
 import type { Database } from '../db/client.js';
@@ -67,7 +67,7 @@ export function createJobRunner(deps: WorkerDeps): (job: Job) => Promise<void> {
         return [];
       }
       snapshot = await deps.repo.snapshot(project, sha);
-      const discovered = discoverExpressRoutes(snapshot.sources);
+      const discovered = discoverRoutes(snapshot.sources);
       routes = discovered.routes;
       log('routes discovered', { projectId: project.id, routes: routes.length, warnings: discovered.warnings.length, skippedSources: snapshot.skippedSources });
       return routes;

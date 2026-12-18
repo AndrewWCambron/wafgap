@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
-import { discoverExpressRoutes } from '@wafgap/analyzer';
+import { discoverRoutes } from '@wafgap/analyzer';
 import { createCloudflareClient } from '@wafgap/cloudflare';
 import { loadConfig } from '../config.js';
 import { createDb } from '../db/client.js';
@@ -66,7 +66,7 @@ if (!token) fail('CF_TEST_API_TOKEN must be set in .env.');
 if (values.repo && values.routes) fail('use --repo or --routes, not both');
 let routes = values.routes ? RoutesSchema.parse(JSON.parse(readFileSync(values.routes, 'utf8'))) : [];
 if (values.repo) {
-  const discovered = discoverExpressRoutes(await readRepoSources(values.repo));
+  const discovered = discoverRoutes(await readRepoSources(values.repo));
   routes = discovered.routes;
   const byKind = new Map<string, number>();
   for (const w of discovered.warnings) byKind.set(w.kind, (byKind.get(w.kind) ?? 0) + 1);

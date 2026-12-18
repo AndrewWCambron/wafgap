@@ -3,11 +3,15 @@
  * discovered in the user's repo (Express-style: /users/:id, /files/*).
  */
 
+export type RouteFramework = 'express' | 'nextjs';
+
 export interface RouteDef {
   method: string; // 'GET' | 'POST' | ... | 'ALL'
   pattern: string; // '/api/users/:id'
   file: string; // 'src/routes/users.ts'
   line: number; // line where the route is registered
+  /** Which discoverer found it. Absent means Express (routes built before DECISIONS #56). */
+  framework?: RouteFramework;
 }
 
 type Segment = { kind: 'static'; value: string } | { kind: 'param' } | { kind: 'wildcard' };

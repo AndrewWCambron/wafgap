@@ -65,7 +65,7 @@ v1 is **static analysis only** (the LLM reads code). v2 adds **dynamic replay** 
 | `services/backend` (worker) | AWS Lambda, SQS-triggered | Processes SQS jobs: `tick`, `poll_project`, `analyze_finding`, `notify_finding`, `check_dependencies`, `prune`, `digest`, `digest_project`, `digest_email`. The SQS event source's max concurrency (5) bounds DB connections and LLM spend rate. |
 | `packages/cloudflare` | library | GraphQL queries, pagination, response schemas. |
 | `packages/osv` | library | OSV.dev client: vulnerability ID → affected packages and version ranges (aliases one hop), in-memory cache. |
-| `packages/analyzer` | library | Attack classification, Express route discovery, route matching, sanitization, LLM prompt building, verdict validation, lockfile parsing. Pure functions where possible. |
+| `packages/analyzer` | library | Attack classification, Express and Next.js route discovery, route matching, sanitization, LLM prompt building, verdict validation, lockfile parsing. Pure functions where possible. |
 | `packages/shared` | library | Zod schemas and types shared by web and backend (API contracts, verdict schema). |
 | `supabase/migrations` | SQL | **Source of truth** for the database schema. |
 | `infra` | AWS CDK (TypeScript) | Lambdas, HTTP API, SQS + DLQ, EventBridge Scheduler, KMS key, Secrets, SES (email digest), IAM, DLQ alarm, budget. |
