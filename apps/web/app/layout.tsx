@@ -4,6 +4,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { Suspense } from "react";
+import { AFTER_SIGN_OUT_PATH, SIGN_IN_PATH, SIGN_UP_PATH } from "../lib/auth-paths";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -28,7 +29,13 @@ async function Document({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col bg-zinc-50 text-zinc-900">
-        <ClerkProvider nonce={nonce} dynamic>
+        <ClerkProvider
+          nonce={nonce}
+          dynamic
+          signInUrl={SIGN_IN_PATH}
+          signUpUrl={SIGN_UP_PATH}
+          afterSignOutUrl={AFTER_SIGN_OUT_PATH}
+        >
           <header className="border-b border-zinc-200 bg-white">
             <nav className="mx-auto flex max-w-6xl items-center gap-6 px-6 py-3">
               <Link href="/" className="font-semibold tracking-tight">

@@ -145,7 +145,7 @@ The deployed stack and the dashboard on `app.wafgap.com` need their own GitHub A
 **8b. Vercel.**
 - [ ] **Add New → Project →** import the repo. **Root Directory: `apps/web`** (keep "Include files outside the root directory" on: the app imports `packages/shared`). Vercel detects Next.js and pnpm. Settings → Build → **Node.js 24.x**
 - [ ] Environment variables (Production):
-  - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`: the same as `apps/web/.env.local` for now (the Clerk development instance works on a deployed domain, up to 100 users; launch needs a production instance, M7)
+  - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`: the production instance's keys (§8d). Before launch the development keys from `apps/web/.env.local` worked too (up to 100 users)
   - `API_URL=https://api.wafgap.com`. **Server-only, never `NEXT_PUBLIC_`**: the browser never calls the API (DECISIONS #36)
   - `GITHUB_APP_SLUG=wafgap` (the production app's slug)
   - Mark `CLERK_SECRET_KEY` **Sensitive**
@@ -181,6 +181,18 @@ The worker proves its AWS role to Anthropic instead of using `LLM_API_KEY` (DECI
 - [ ] Add the IDs (not secrets) to `infra/deploy.config.json`: `"anthropicFederation": { "ruleId": "fdrl_…", "organizationId": "<uuid>", "serviceAccountId": "svac_…", "workspaceId": "wrkspc_…" }`. Then `cdk diff` (the worker role is replaced by one named `wafgap-worker`, plus `sts:GetWebIdentityToken` limited to that audience) and `cdk deploy`
 - [ ] Check: the worker logs `llm auth: workload identity federation` at start-up, the next analysis succeeds, and the Console's Workload identity → authentication history shows the exchange. A failed exchange shows its reason there (`iss` mismatch, wrong role ARN, `jti_reused`)
 - [ ] Then remove `LLM_API_KEY` from the secret and delete the old API key in the Claude Console (API keys)
+
+## 8d. Clerk production instance **[M7]**
+Users don't move between Clerk instances: switching means everyone signs up again. Delete leftover WAFGap rows of development users first (Supabase SQL editor: `select` then `delete from users where clerk_user_id in (...)`; every table cascades). Deleting users only in the Clerk dashboard leaves their WAFGap data behind.
+- [ ] Clerk → **Create production instance** → **Clone development instance**. Domain `app.wafgap.com`, **Primary application** (Clerk's API on `clerk.wafgap.com`, its emails from `@wafgap.com`). Users, SSO credentials, Paths and integrations are not copied
+- [ ] **Domains**: add each CNAME Clerk lists (`clerk`, `accounts`, `clkmail`, `clk._domainkey`, `clk2._domainkey`) in Cloudflare as **DNS only (grey cloud)**. A proxied record answers with Cloudflare's IPs and Clerk refuses it; after switching a record back to DNS only, wait for the 5-minute TTL and verify again
+- [ ] **SSO connections**: production can't use Clerk's shared OAuth credentials. GitHub: a new **OAuth App** (Settings → Developer settings → OAuth Apps, not the `wafgap` GitHub App) with homepage `https://app.wafgap.com` and callback `https://clerk.wafgap.com/v1/oauth_callback`. Google: Google Cloud → OAuth client of type Web application (JavaScript origin `https://app.wafgap.com`, the same redirect URI; leave "AI-powered agent" unchecked), consent screen with no extra scopes, publishing status **In production**. Paste each client ID and secret into Clerk, or turn the provider off
+- [ ] **User & authentication**: turn off **Allow users to delete their accounts** (§3)
+- [ ] Paths need nothing: `/sign-in`, `/sign-up` and the sign-out redirect are set in code (`apps/web/lib/auth-paths.ts`, DECISIONS #52)
+- [ ] Secrets Manager: set `CLERK_SECRET_KEY` to the production `sk_live_…` (only the worker uses it, for digest addresses)
+- [ ] `infra/deploy.config.json` → `clerk`: `jwtKey` = the production PEM public key (API keys → Show JWT public key → PEM, or convert `https://clerk.wafgap.com/.well-known/jwks.json`), `issuer` = `https://clerk.wafgap.com`, `authorizedParties` = `["https://app.wafgap.com"]`. `cdk diff` shows only `CLERK_ISSUER` and `CLERK_JWT_KEY` on the API; then `cdk deploy`
+- [ ] Right after, Vercel (Production): `CLERK_SECRET_KEY` = `sk_live_…` (Secret) and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` = `pk_live_…` as **Config**: Vercel refuses a `NEXT_PUBLIC_` variable of type Secret, and a saved Secret can't become Config, so delete and recreate it. Redeploy without the build cache. Sign-in fails between the deploy and the redeploy (web and API trust different instances); keep the gap short. Preview deployments on `*.vercel.app` can't use production keys
+- [ ] Check: sign up at `https://app.wafgap.com` (no "Development mode" label; GitHub asks to authorize **WAFGap**), the API logs show 200s, then relink GitHub and recreate projects with new Cloudflare tokens (old ones went with the deleted accounts: delete them in Cloudflare)
 
 ## 9. Environment variables
 Copy `.env.example` → `.env` (git-ignored) and fill it in as you complete the steps above.
