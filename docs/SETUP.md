@@ -195,5 +195,25 @@ Users don't move between Clerk instances: switching means everyone signs up agai
 - [ ] Right after, Vercel (Production): `CLERK_SECRET_KEY` = `sk_live_…` (Secret) and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` = `pk_live_…` as **Config**: Vercel refuses a `NEXT_PUBLIC_` variable of type Secret, and a saved Secret can't become Config, so delete and recreate it. Redeploy without the build cache. Sign-in fails between the deploy and the redeploy (web and API trust different instances); keep the gap short. Preview deployments on `*.vercel.app` can't use production keys
 - [ ] Check: sign up at `https://app.wafgap.com` (no "Development mode" label; GitHub asks to authorize **WAFGap**), the API logs show 200s, then relink GitHub and recreate projects with new Cloudflare tokens (old ones went with the deleted accounts: delete them in Cloudflare)
 
+## 8e. Billing (Stripe) **[M9]**
+Without these, billing is off: everyone is on Free (1 project) and the Upgrade button is hidden. The API logs `billing off: Stripe not configured`.
+
+Local (sandbox):
+- [ ] Use a dedicated Stripe **sandbox** for WAFGap (Dashboard → sandboxes), not another project's account. `stripe login` in it
+- [ ] Product **WAFGap Pro** with a **tax code** chosen from Stripe's list ([tax codes](https://docs.stripe.com/tax/tax-codes)) and one recurring monthly **Price** with a tax behavior (exclusive: tax added on top; inclusive: included). Copy the `price_…` into `.env` as `STRIPE_PRICE_ID`
+- [ ] **Tax**: Dashboard → Tax → Settings: head office address (the status becomes `active`); Tax → Registrations: add the jurisdictions where you're registered. **Without a registration, Stripe collects no tax and shows no error.** Ask a tax advisor where you must register; Tax → Locations → "Needs attention" monitors thresholds (live mode only)
+- [ ] **Customer Portal** (Settings → Billing → Customer portal): allow cancellation **at the end of the billing period**, updating payment methods and viewing invoices; no plan switching. Save it in test mode and again in live mode
+- [ ] **Failed payments** (Settings → Billing → Subscriptions and emails): Smart Retries for **at least 7 days** (the grace period), then **cancel the subscription**; turn on Stripe's failed-payment emails to customers
+- [ ] A restricted key (Developers → API keys → Create restricted key): **Customers: Write, Checkout Sessions: Write, Customer portal: Write, Subscriptions: Read**, nothing else. `rk_test_…` into `.env` as `STRIPE_SECRET_KEY`
+- [ ] `stripe listen --forward-to localhost:4000/stripe/webhook --events checkout.session.completed,customer.subscription.updated,customer.subscription.deleted,invoice.payment_failed`; put the printed `whsec_…` in `.env` as `STRIPE_WEBHOOK_SECRET`, then `pnpm --filter @wafgap/backend dev:api` and the web app
+- [ ] Test: Account → Upgrade → card `4242 4242 4242 4242` → back on /account, Pro within seconds. Portal → cancel → still Pro, "ends on …". `stripe trigger invoice.payment_failed` or a test clock with card `4000 0000 0000 0341` for a failed renewal
+
+Production:
+- [ ] Repeat the product/price, Tax, Portal and failed-payment settings in **live mode**
+- [ ] Webhook endpoint (Developers → Webhooks → Add endpoint): `https://api.wafgap.com/stripe/webhook`, the four events above only. Check that Cloudflare's WAF on api.wafgap.com doesn't block Stripe's deliveries (Security → Events); allowlisting [Stripe's webhook IPs](https://docs.stripe.com/ips) in a skip rule is the safest
+- [ ] A **live** restricted key with the same four permissions
+- [ ] **Deploy first** (the running code rejects unknown keys in the secret), with `"stripePriceId": "price_…"` (live) in `infra/deploy.config.json`. Then add `STRIPE_SECRET_KEY` (`rk_live_…`) and `STRIPE_WEBHOOK_SECRET` (the endpoint's `whsec_…`) to the secret and force a cold start (`cdk deploy` again). The API logs `billing on` with `mode: live`
+- [ ] Apply the migration to the cloud database before deploying the code (the human runs it)
+
 ## 9. Environment variables
 Copy `.env.example` → `.env` (git-ignored) and fill it in as you complete the steps above.
