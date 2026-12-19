@@ -44,14 +44,19 @@ test('functions: Node 24 on arm64, sizes and timeouts, production env without se
     assert.deepEqual(f.Properties.Architectures, ['arm64']);
     const env = f.Properties.Environment.Variables;
     assert.equal(env.NODE_ENV, 'production');
-    for (const k of ['DATABASE_URL', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_APP_WEBHOOK_SECRET', 'GITHUB_APP_CLIENT_SECRET', 'GITHUB_STATE_SECRET', 'LLM_API_KEY', 'DEV_TOKEN_KEY']) {
+    for (const k of ['DATABASE_URL', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_APP_WEBHOOK_SECRET', 'GITHUB_APP_CLIENT_SECRET', 'GITHUB_STATE_SECRET', 'LLM_API_KEY', 'DEV_TOKEN_KEY', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET']) {
       assert.equal(env[k], undefined, `${k} must come from the secret`);
     }
     assert.ok(env.APP_SECRET_ID && env.QUEUE_URL && env.KMS_KEY_ARN);
   }
   assert.equal(byTimeout[300]!.Environment.Variables.APP_URL, 'https://app.example.com', 'issue links default to the first authorized party');
+  assert.equal(byTimeout[15]!.Environment.Variables.APP_URL, 'https://app.example.com', 'Stripe Checkout returns to the dashboard');
   // The worker enforces the daily limits and the API reports them: both must get the same values.
-  const limits = (f: { Environment: { Variables: Record<string, string> } }) => [f.Environment.Variables.MAX_ANALYSES_PER_PROJECT_PER_DAY, f.Environment.Variables.MAX_ANALYSES_GLOBAL_PER_DAY];
+  const limits = (f: { Environment: { Variables: Record<string, string> } }) => [
+    f.Environment.Variables.MAX_ANALYSES_PER_PROJECT_PER_DAY,
+    f.Environment.Variables.MAX_ANALYSES_PER_PROJECT_PER_DAY_PRO,
+    f.Environment.Variables.MAX_ANALYSES_GLOBAL_PER_DAY,
+  ];
   assert.ok(limits(byTimeout[300]!).every(Boolean));
   assert.deepEqual(limits(byTimeout[15]!), limits(byTimeout[300]!));
 });
@@ -128,6 +133,17 @@ test('bundling: both handlers bundle with esbuild (ESM, Node 24)', { timeout: 18
   const fns = Object.values(bundled.findResources('AWS::Lambda::Function')) as Array<{ Properties: Record<string, any> }>;
   assert.equal(fns.length, 2);
   for (const f of fns) assert.equal(f.Properties.Handler, 'index.handler');
+});
+
+test('billing (M9): the Stripe Price goes to the API only; Stripe secrets never in the environment', () => {
+  const b = synth(DeployConfigSchema.parse({ ...CONFIG, stripePriceId: 'price_1TestTest' }));
+  const fns = Object.values(b.findResources('AWS::Lambda::Function')) as Array<{ Properties: Record<string, any> }>;
+  const worker = fns.find((f) => f.Properties.Timeout === 300)!.Properties.Environment.Variables;
+  const api = fns.find((f) => f.Properties.Timeout === 15)!.Properties.Environment.Variables;
+  assert.equal(api.STRIPE_PRICE_ID, 'price_1TestTest');
+  assert.equal(worker.STRIPE_PRICE_ID, undefined, 'the worker never calls Stripe');
+  assert.equal(worker.MAX_ANALYSES_PER_PROJECT_PER_DAY_PRO, '100');
+  assert.throws(() => DeployConfigSchema.parse({ ...CONFIG, stripePriceId: 'prod_123456' }));
 });
 
 test('email digest (M7): SES identity with DKIM and MAIL FROM, suppression, one scoped send permission', () => {
