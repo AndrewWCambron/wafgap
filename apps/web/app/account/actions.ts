@@ -1,8 +1,9 @@
 "use server";
 
 import { auth, clerkClient } from "@clerk/nextjs/server";
-import { MeSettingsSchema } from "@wafgap/shared";
+import { BillingCheckoutResponseSchema, BillingPortalResponseSchema, MeSettingsSchema } from "@wafgap/shared";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { actionError } from "@/lib/actions";
 import { api } from "@/lib/api";
 import { DELETE_ACCOUNT_PHRASE, isDeleteAccountConfirmed, type ActionResult } from "@/lib/forms";
@@ -42,4 +43,32 @@ export async function setEmailDigest(_prev: ActionResult, form: FormData): Promi
   }
   revalidatePath("/account");
   return { status: "ok", message: on ? "The weekly email is on." : "The weekly email is off." };
+}
+
+/**
+ * M9: start Stripe Checkout for Pro (POST /billing/checkout) and send the browser there. The URL
+ * is checked against Stripe's hosted host by the response schema. The plan changes only when
+ * Stripe's signed webhook arrives, never from the return to /account.
+ */
+export async function startCheckout(_prev: ActionResult, _form: FormData): Promise<ActionResult> {
+  await auth.protect();
+  let url: string;
+  try {
+    url = (await api.post("/billing/checkout", undefined, BillingCheckoutResponseSchema)).url;
+  } catch (err) {
+    return actionError(err);
+  }
+  redirect(url);
+}
+
+/** M9: the Stripe Customer Portal (cancel, change card, invoices) for the caller's own customer. */
+export async function openBillingPortal(_prev: ActionResult, _form: FormData): Promise<ActionResult> {
+  await auth.protect();
+  let url: string;
+  try {
+    url = (await api.post("/billing/portal", undefined, BillingPortalResponseSchema)).url;
+  } catch (err) {
+    return actionError(err);
+  }
+  redirect(url);
 }

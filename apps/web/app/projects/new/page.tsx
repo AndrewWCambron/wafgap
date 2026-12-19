@@ -1,4 +1,4 @@
-import { GitHubInstallationListSchema, InstallationRepositoryListSchema } from "@wafgap/shared";
+import { BillingSummarySchema, GitHubInstallationListSchema, InstallationRepositoryListSchema } from "@wafgap/shared";
 import Link from "next/link";
 import { Suspense } from "react";
 import { api } from "@/lib/api";
@@ -21,11 +21,31 @@ export default function NewProjectPage(props: PageProps<"/projects/new">) {
 async function Body({ searchParams }: { searchParams: PageProps<"/projects/new">["searchParams"] }) {
   await requireUser();
   const sp = await searchParams;
-  let installations;
+  let installations, billing;
   try {
-    installations = (await api.get("/github/installations", GitHubInstallationListSchema)).items.filter((i) => !i.suspended);
+    const [list, b] = await Promise.all([api.get("/github/installations", GitHubInstallationListSchema), api.get("/billing", BillingSummarySchema)]);
+    installations = list.items.filter((i) => !i.suspended);
+    billing = b;
   } catch (err) {
     return <ErrorNote error={err} />;
+  }
+  // The API enforces the limit (409); this only saves filling in the form for nothing.
+  if (billing.projects.count >= billing.projects.limit) {
+    return (
+      <p className="max-w-2xl text-sm text-zinc-700">
+        {billing.plan === "pro"
+          ? `You've reached the Pro plan's ${billing.projects.limit} projects. Delete one to add another.`
+          : `The Free plan includes ${billing.limits.free.projects} project. `}
+        {billing.plan === "free" && (
+          <>
+            <Link href="/account" className="underline">
+              Upgrade to Pro
+            </Link>{" "}
+            for up to {billing.limits.pro.projects} projects and more code analyses per day.
+          </>
+        )}
+      </p>
+    );
   }
   if (installations.length === 0) {
     return (
