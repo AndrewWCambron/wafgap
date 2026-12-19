@@ -113,7 +113,7 @@ const fakeOsv: OsvClient = {
   },
 };
 
-async function setup(opts: { limits?: { perProjectPerDay: number; globalPerDay: number }; llm?: LlmClient | null; repo?: Record<string, string> } = {}) {
+async function setup(opts: { limits?: { perProjectPerDay: number; perProjectPerDayPro?: number; globalPerDay: number }; llm?: LlmClient | null; repo?: Record<string, string> } = {}) {
   const user = await seedUser(db, users);
   const projectId = await seedProject(db, user.userId);
   const host = (await db.selectFrom('projects').select('hostnames').where('id', '=', projectId).executeTakeFirstOrThrow()).hostnames[0]!;
@@ -140,7 +140,7 @@ async function setup(opts: { limits?: { perProjectPerDay: number; globalPerDay: 
     github: null,
     appUrl: null,
     maxFindings: 100,
-    limits: opts.limits ?? { perProjectPerDay: 20, globalPerDay: 1_000_000 },
+    limits: { perProjectPerDayPro: 100, ...(opts.limits ?? { perProjectPerDay: 20, globalPerDay: 1_000_000 }) },
     log: () => {},
   };
   return { user, projectId, host, ghCalls, llmCalls, queue, run: createJobRunner(deps), deps, events };

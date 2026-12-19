@@ -18,6 +18,7 @@ src/
   crypto/             TokenCipher: KmsTokenCipher (prod), DevTokenCipher (local, refuses NODE_ENV=production); createTokenCipher(config); decryptingTokenSource(db, cipher) and decryptingSlackWebhookSource(cipher) for jobs. Always pass { projectId, purpose } ('waf-credential' or 'slack-webhook')
   github/             createGitHubClient: app JWT, repo-scoped cached installation tokens, getInstallation/getHeadSha/getTree/getFileAtRef (validated inputs, capped responses); webhook signature check. Pass ids, never tokens
   cloudflare/         wires createCloudflareClient (@wafgap/cloudflare: fetch, pagination, retries) with the decrypted token
+  billing/            entitlement.ts: pure plan/grace rules from Stripe subscriptions (pro_until); stripe.ts: BillingClient (customers, hosted Checkout/Portal, list subscriptions) and verifyStripeEvent (signature over raw bytes first). DECISIONS #58
   llm/                provider client implementing analyzer's interface; anthropic.ts: keyless auth (STS web identity token → Anthropic federation, DECISIONS #50) or LLM_API_KEY
   jobs/               pollProject.ts, planAnalyses.ts, analyzeFinding.ts, checkDependencies.ts, maintenance.ts (tick, prune), notifyFinding.ts (GitHub Issues, Slack), digest.ts (weekly digest)
   email/              digest.ts: pure weekly email (escaped, one-click headers); token.ts: unsubscribe HMAC; ses.ts: SESv2 sender; clerk.ts: address lookup at send time (never stored or logged)

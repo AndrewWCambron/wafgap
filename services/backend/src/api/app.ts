@@ -14,6 +14,7 @@ import { githubRoutes, type GitHubDeps } from './routes/github.js';
 import { githubWebhookRoutes } from './routes/githubWebhook.js';
 import { healthRoutes } from './routes/health.js';
 import { meRoutes } from './routes/me.js';
+import { billingRoutes, type BillingDeps } from './routes/billing.js';
 import { emailRoutes } from './routes/email.js';
 import { projectRoutes } from './routes/projects.js';
 import { projectWriteRoutes, type ProjectWriteDeps } from './routes/projectWrites.js';
@@ -59,6 +60,8 @@ export interface AppDeps {
   github?: GitHubDeps | undefined;
   /** Cipher, Cloudflare client and queue. With `github`, enables POST /projects and POST .../scans. */
   writes?: ProjectWriteDeps | undefined;
+  /** M9: Stripe client + webhook secret. Without it, checkout, portal and POST /stripe/webhook are not registered. */
+  billing?: BillingDeps | undefined;
   /** M7: verifies one-click unsubscribe links. Without it, POST /email/unsubscribe is not registered. */
   emailUnsubscribeSecret?: string | undefined;
   /** pino options (level, stream). False disables logging. */
@@ -101,10 +104,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   registerErrorHandlers(app);
   healthRoutes(app);
-  meRoutes(app, deps);
-  projectRoutes(app, { db: deps.db, writes: deps.writes, limits: deps.limits ?? LIMIT_DEFAULTS, now: deps.now ?? (() => new Date()) });
+  const now = deps.now ?? (() => new Date());
+  const limits = deps.limits ?? LIMIT_DEFAULTS;
+  meRoutes(app, { db: deps.db, billingClient: deps.billing?.client });
+  billingRoutes(app, { db: deps.db, billing: deps.billing, limits, now });
+  projectRoutes(app, { db: deps.db, writes: deps.writes, limits, now });
   if (deps.github) githubRoutes(app, { db: deps.db, github: deps.github });
-  if (deps.github && deps.writes) projectWriteRoutes(app, { db: deps.db, github: deps.github.client, writes: deps.writes });
+  if (deps.github && deps.writes) projectWriteRoutes(app, { db: deps.db, github: deps.github.client, writes: deps.writes, now: () => now().getTime() });
   if (deps.emailUnsubscribeSecret) emailRoutes(app, { db: deps.db, unsubscribeSecret: deps.emailUnsubscribeSecret });
   if (deps.githubWebhookSecret) githubWebhookRoutes(app, { db: deps.db, githubWebhookSecret: deps.githubWebhookSecret });
   return app;

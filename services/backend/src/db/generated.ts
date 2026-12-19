@@ -151,13 +151,26 @@ export interface Scans {
   trigger: string;
 }
 
+export interface StripeEvents {
+  id: string;
+  processed_at: Generated<Timestamp>;
+  stripe_created_at: Timestamp;
+  type: string;
+}
+
 export interface Users {
+  cancel_at_period_end: Generated<boolean>;
   clerk_user_id: string;
   created_at: Generated<Timestamp>;
+  current_period_end: Timestamp | null;
   email_digest_enabled: Generated<boolean>;
   email_digest_last_week: Timestamp | null;
   github_login: string | null;
   id: Generated<string>;
+  pro_until: Timestamp | null;
+  stripe_customer_id: string | null;
+  stripe_subscription_id: string | null;
+  subscription_status: string | null;
   updated_at: Generated<Timestamp>;
 }
 
@@ -168,5 +181,6 @@ export interface DB {
   github_installations: GithubInstallations;
   projects: Projects;
   scans: Scans;
+  stripe_events: StripeEvents;
   users: Users;
 }

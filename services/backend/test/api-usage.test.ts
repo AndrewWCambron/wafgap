@@ -19,8 +19,8 @@ const NOW = new Date('2031-03-04T10:00:00Z');
 const TODAY = new Date('2031-03-04T01:00:00Z');
 const YESTERDAY = new Date('2031-03-03T23:00:00Z');
 
-function app(limits: { perProjectPerDay: number; globalPerDay: number; maxFindings: number }) {
-  const a = testApp(db, { limits, now: () => NOW });
+function app(limits: { perProjectPerDay: number; perProjectPerDayPro?: number; globalPerDay: number; maxFindings: number }) {
+  const a = testApp(db, { limits: { perProjectPerDayPro: 100, ...limits }, now: () => NOW });
   apps.push(a);
   return a;
 }
@@ -62,6 +62,7 @@ test('usage: today only, this project only; limits and reset time', async () => 
   assert.deepEqual(ProjectUsageSchema.parse(res.json()), {
     day: '2031-03-04',
     resetsAt: '2031-03-05T00:00:00.000Z',
+    plan: 'free',
     analyses: { used: 5, limit: 10 },
     analysisAvailable: true,
     findings: { count: 6, limit: 50, overLimit: 1, noRouteInRepo: 1, waiting: 2 },
@@ -77,6 +78,22 @@ test('usage: analysisAvailable is false at either limit, and the service-wide nu
   assert.equal(globalFull.json().analysisAvailable, false, 'room in the project, none service-wide');
   assert.equal(globalFull.json().analyses.limit, 10, 'only the project limit is shown');
   assert.ok(!JSON.stringify(globalFull.json()).includes('12'), 'the global limit and total are not in the response');
+});
+
+test('usage: a Pro owner gets the Pro per-project limit; an expired Pro gets Free again', async () => {
+  const s = await seed();
+  const limits = { perProjectPerDay: 5, perProjectPerDayPro: 40, globalPerDay: 100_000, maxFindings: 50 };
+  const setProUntil = (d: Date) => db.updateTable('users').set({ pro_until: d }).where('id', '=', s.alice.userId).execute();
+  await setProUntil(new Date(NOW.getTime() + 3600_000));
+  const pro = (await get(app(limits), s.alice, s.a)).json();
+  assert.equal(pro.plan, 'pro');
+  assert.deepEqual(pro.analyses, { used: 5, limit: 40 });
+  assert.equal(pro.analysisAvailable, true, 'room under the Pro limit');
+  await setProUntil(new Date(NOW.getTime() - 1));
+  const free = (await get(app(limits), s.alice, s.a)).json();
+  assert.equal(free.plan, 'free');
+  assert.deepEqual(free.analyses, { used: 5, limit: 5 });
+  assert.equal(free.analysisAvailable, false);
 });
 
 test('SECURITY: usage needs a session and is scoped to the owner (404 for others)', async () => {

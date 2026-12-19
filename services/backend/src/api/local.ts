@@ -2,6 +2,7 @@
  * Local API server (port 4000 by default): pnpm --filter @wafgap/backend dev:api
  * Reads the repo-root .env. Refuses a non-local database.
  */
+import { createStripeBilling } from '../billing/stripe.js';
 import { fileURLToPath } from 'node:url';
 import { loadApiConfig, usageLimits } from '../config.js';
 import { createDb } from '../db/client.js';
@@ -75,7 +76,7 @@ if (cipher) {
     github: github?.client ?? null,
     appUrl: config.APP_URL ?? 'http://localhost:3000',
     maxFindings: config.MAX_FINDINGS_PER_PROJECT,
-    limits: { perProjectPerDay: config.MAX_ANALYSES_PER_PROJECT_PER_DAY, globalPerDay: config.MAX_ANALYSES_GLOBAL_PER_DAY },
+    limits: { perProjectPerDay: config.MAX_ANALYSES_PER_PROJECT_PER_DAY, perProjectPerDayPro: config.MAX_ANALYSES_PER_PROJECT_PER_DAY_PRO, globalPerDay: config.MAX_ANALYSES_GLOBAL_PER_DAY },
     log,
   });
 }
@@ -94,7 +95,12 @@ const app = buildApp({
   emailUnsubscribeSecret: config.EMAIL_UNSUBSCRIBE_SECRET,
   github,
   writes,
+  billing:
+    c.STRIPE_SECRET_KEY && c.STRIPE_WEBHOOK_SECRET && c.STRIPE_PRICE_ID && c.APP_URL
+      ? { client: createStripeBilling({ secretKey: c.STRIPE_SECRET_KEY, priceId: c.STRIPE_PRICE_ID, appUrl: c.APP_URL }), webhookSecret: c.STRIPE_WEBHOOK_SECRET }
+      : undefined,
 });
+if (!c.STRIPE_SECRET_KEY) console.warn('Stripe variables are not set: checkout, portal and POST /stripe/webhook are disabled (everyone is on Free).');
 if (!config.GITHUB_APP_WEBHOOK_SECRET) console.warn('GITHUB_APP_WEBHOOK_SECRET is not set: POST /github/webhook is disabled.');
 app.addHook('onClose', async () => destroy());
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => void app.close());

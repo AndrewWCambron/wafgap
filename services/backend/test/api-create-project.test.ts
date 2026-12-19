@@ -7,7 +7,8 @@ import { CloudflareApiError, type CloudflareClient } from '@wafgap/cloudflare';
 import { loggerOptions } from '../src/api/app.js';
 import { DevTokenCipher } from '../src/crypto/index.js';
 import { createDb } from '../src/db/client.js';
-import { getProjectCredential, MAX_PROJECTS_PER_USER } from '../src/db/projects.js';
+import { getProjectCredential } from '../src/db/projects.js';
+import { MAX_PROJECTS } from '../src/billing/entitlement.js';
 import { createGitHubClient } from '../src/github/client.js';
 import { createGitHubOAuth } from '../src/github/oauth.js';
 import { pollProject } from '../src/jobs/pollProject.js';
@@ -151,7 +152,7 @@ test('POST /projects: each failed check is its own 4xx and writes nothing', asyn
   assert.ok(!logs.join('\n').includes(CF_TOKEN));
 });
 
-test('POST /projects: duplicate is 409; the per-user limit holds under concurrency', async () => {
+test('POST /projects: duplicate is 409; Free allows one project, even under concurrency', async () => {
   const alice = await userWithInstallation();
   const { app } = setup();
   assert.equal((await create(app, alice, body(alice.installationId))).statusCode, 201);
@@ -159,11 +160,44 @@ test('POST /projects: duplicate is 409; the per-user limit holds under concurren
   assert.equal(dup.statusCode, 409);
   assert.equal(dup.json().error.code, 'conflict');
 
-  const zones = Array.from({ length: MAX_PROJECTS_PER_USER + 3 }, (_, i) => (i + 1).toString(16).padStart(32, 'b'));
+  const zones = Array.from({ length: 4 }, (_, i) => (i + 1).toString(16).padStart(32, 'c'));
   const results = await Promise.all(zones.map((z) => create(app, alice, body(alice.installationId, {}, { zoneId: z }))));
-  assert.equal(results.filter((r) => r.statusCode === 201).length, MAX_PROJECTS_PER_USER - 1);
-  assert.ok(results.filter((r) => r.statusCode !== 201).every((r) => r.statusCode === 409 && /limit/.test(r.json().error.message)));
-  assert.equal(await projectCount(alice.userId), MAX_PROJECTS_PER_USER);
+  assert.ok(results.every((r) => r.statusCode === 409 && /Free plan includes 1 project/.test(r.json().error.message)));
+  assert.equal(await projectCount(alice.userId), MAX_PROJECTS.free);
+});
+
+test('POST /projects: Pro allows ten, and the limit holds under concurrency (user row locked)', async () => {
+  const alice = await userWithInstallation();
+  await db.updateTable('users').set({ pro_until: new Date(Date.now() + 86_400_000) }).where('id', '=', alice.userId).execute();
+  const { app } = setup();
+  const zones = Array.from({ length: MAX_PROJECTS.pro + 3 }, (_, i) => (i + 1).toString(16).padStart(32, 'b'));
+  const results = await Promise.all(zones.map((z) => create(app, alice, body(alice.installationId, {}, { zoneId: z }))));
+  assert.equal(results.filter((r) => r.statusCode === 201).length, MAX_PROJECTS.pro);
+  assert.ok(results.filter((r) => r.statusCode !== 201).every((r) => r.statusCode === 409 && /limit reached \(10\)/.test(r.json().error.message)));
+  assert.equal(await projectCount(alice.userId), MAX_PROJECTS.pro);
+});
+
+test('POST /projects: an expired Pro (pro_until in the past) is Free again', async () => {
+  const alice = await userWithInstallation();
+  await db.updateTable('users').set({ pro_until: new Date(Date.now() - 1000) }).where('id', '=', alice.userId).execute();
+  const { app } = setup();
+  assert.equal((await create(app, alice, body(alice.installationId))).statusCode, 201);
+  const second = await create(app, alice, body(alice.installationId, {}, { zoneId: 'd'.repeat(32) }));
+  assert.equal(second.statusCode, 409);
+});
+
+test('POST /projects/:id/scans: a project beyond the Free allowance is paused (409, nothing queued)', async () => {
+  const alice = await seedUser(db, users);
+  const kept = await seedProject(db, alice.userId);
+  const paused = await seedProject(db, alice.userId);
+  const { app, jobs } = setup();
+  const res = await app.inject({ method: 'POST', url: `/projects/${paused}/scans`, headers: alice.headers });
+  assert.equal(res.statusCode, 409);
+  assert.match(res.json().error.message, /paused/);
+  assert.equal(jobs.length, 0);
+  assert.equal((await app.inject({ method: 'POST', url: `/projects/${kept}/scans`, headers: alice.headers })).statusCode, 202);
+  await db.updateTable('users').set({ pro_until: new Date(Date.now() + 86_400_000) }).where('id', '=', alice.userId).execute();
+  assert.equal((await app.inject({ method: 'POST', url: `/projects/${paused}/scans`, headers: alice.headers })).statusCode, 202, 'Pro resumes it');
 });
 
 test('POST /projects/:id/scans: queues ids only; another user gets 404; one at a time; 10-minute limit', async () => {

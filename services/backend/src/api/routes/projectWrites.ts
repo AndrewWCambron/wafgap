@@ -11,7 +11,8 @@ import { requireProject } from '../../auth/requireProject.js';
 import type { TokenCipher } from '../../crypto/cipher.js';
 import type { Database } from '../../db/client.js';
 import { getInstallationForUser } from '../../db/githubInstallations.js';
-import { countProjectsForUser, insertProject, MAX_PROJECTS_PER_USER } from '../../db/projects.js';
+import { assertUnderProjectLimit, countProjectsForUser, insertProject } from '../../db/projects.js';
+import { pausedProjectIds, userPlan } from '../../db/billing.js';
 import { requestManualScan } from '../../db/scans.js';
 import { ConflictError, NotFoundError, RateLimitedError, UpstreamError, ValidationError } from '../../errors.js';
 import { GitHubApiError, type GitHubClient } from '../../github/client.js';
@@ -72,6 +73,7 @@ export function projectWriteRoutes(
   deps: { db: Database; github: GitHubClient; writes: ProjectWriteDeps; now?: () => number },
 ): void {
   const { db, github, writes } = deps;
+  const clock = deps.now ?? Date.now;
   const checkLimit = perUserLimiter(CLOUDFLARE_CHECKS_PER_MINUTE, 60_000, deps.now);
 
   /** Same checks and messages as POST /projects; stores nothing. */
@@ -88,9 +90,7 @@ export function projectWriteRoutes(
     const body = parse(CreateProjectBodySchema, req.body);
 
     // Cheapest first. insertProject re-checks the limit with the user row locked.
-    if ((await countProjectsForUser(db, userId)) >= MAX_PROJECTS_PER_USER) {
-      throw new ConflictError(`Project limit reached (${MAX_PROJECTS_PER_USER}).`);
-    }
+    assertUnderProjectLimit(await countProjectsForUser(db, userId), await userPlan(db, userId, new Date(clock())));
     const installation = await getInstallationForUser(db, userId, body.githubInstallationId);
     if (!installation) throw new NotFoundError('installation not found');
     if (installation.suspendedAt) throw new ValidationError('githubInstallationId: the GitHub App installation is suspended');
@@ -120,13 +120,17 @@ export function projectWriteRoutes(
       githubRepo: repo.fullName,
       githubDefaultBranch: repo.defaultBranch,
       credential,
-    });
+    }, new Date(clock()));
     req.log.info({ projectId: project.id }, 'project created');
     return reply.code(201).send(projectDto(project));
   });
 
   app.post('/projects/:id/scans', async (req, reply) => {
     const project = await requireProject(db, req.auth!.userId, parse(z.object({ id: z.string().max(100) }), req.params).id);
+    // DECISIONS #58: projects beyond the plan's allowance are paused.
+    if ((await pausedProjectIds(db, req.auth!.userId, new Date(clock()))).includes(project.id)) {
+      throw new ConflictError('This project is paused: your plan covers fewer projects. Upgrade to Pro or delete another project.');
+    }
     const scan = await requestManualScan(db, project.id);
     // Ids only, never a token. If enqueueing fails, the queued row goes stale and stops blocking.
     await writes.queue.enqueue({ type: 'poll_project', projectId: project.id, scanId: scan.id });

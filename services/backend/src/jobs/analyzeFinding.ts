@@ -24,7 +24,8 @@ import {
 import { CAP_REACHED } from '../db/findings.js';
 import { getProjectForJob } from '../db/projects.js';
 import { filesFingerprint, type RepoReader } from '../github/repo.js';
-import type { AnalysisLimits } from './planAnalyses.js';
+import { perProjectCap, type AnalysisLimits } from './planAnalyses.js';
+import { projectPlan } from '../db/billing.js';
 import type { Job, JobQueue } from './queue.js';
 
 export type AnalyzeJob = Extract<Job, { type: 'analyze_finding' }>;
@@ -66,7 +67,7 @@ export async function analyzeFinding(
     projectId: project.id,
     scanId: job.scanId,
     now: deps.now(),
-    perProject: deps.limits.perProjectPerDay,
+    perProject: perProjectCap(deps.limits, await projectPlan(db, project.id, deps.now())),
     global: deps.limits.globalPerDay,
   });
   if (!reserved) {

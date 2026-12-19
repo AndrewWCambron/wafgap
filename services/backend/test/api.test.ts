@@ -257,3 +257,37 @@ test('loadApiConfig: validates Clerk settings without echoing values', () => {
     assert.throws(() => loadApiConfig({ ...env, [k]: v }), (e: Error) => e.message.includes(k) && !e.message.includes('SECRETVALUE'), k);
   }
 });
+
+test('loadApiConfig: Stripe variables are all or none, need APP_URL, never echo values; sk_ refused in production', () => {
+  const env = {
+    DATABASE_URL: LOCAL_URL,
+    CLERK_JWT_KEY: PUBLIC_PEM.replace(/\n/g, '\\n'),
+    CLERK_ISSUER: ISSUER,
+    CLERK_AUTHORIZED_PARTIES: WEB,
+  };
+  const stripe = {
+    STRIPE_SECRET_KEY: 'rk_test_SECRETVALUE0123456789',
+    STRIPE_WEBHOOK_SECRET: 'whsec_SECRETVALUE0123456789',
+    STRIPE_PRICE_ID: 'price_1AbcDEF',
+    APP_URL: 'http://localhost:3000',
+  };
+  assert.equal(loadApiConfig(env).STRIPE_SECRET_KEY, undefined, 'none: billing off');
+  assert.equal(loadApiConfig({ ...env, ...stripe }).STRIPE_PRICE_ID, 'price_1AbcDEF');
+  const bad: Array<[Record<string, string>, string]> = [
+    [{ STRIPE_SECRET_KEY: stripe.STRIPE_SECRET_KEY }, 'STRIPE_WEBHOOK_SECRET'],
+    [{ ...stripe, APP_URL: '' }, 'APP_URL'],
+    [{ ...stripe, STRIPE_SECRET_KEY: 'pk_test_SECRETVALUE0123456789' }, 'STRIPE_SECRET_KEY'],
+    [{ ...stripe, STRIPE_WEBHOOK_SECRET: 'SECRETVALUE0123456789' }, 'STRIPE_WEBHOOK_SECRET'],
+    [{ ...stripe, STRIPE_PRICE_ID: 'prod_SECRETVALUE' }, 'STRIPE_PRICE_ID'],
+  ];
+  for (const [extra, key] of bad) {
+    const e2 = { ...env, ...extra } as Record<string, string | undefined>;
+    if (e2.APP_URL === '') delete e2.APP_URL;
+    assert.throws(() => loadApiConfig(e2), (e: Error) => e.message.includes(key) && !e.message.includes('SECRETVALUE'), key);
+  }
+  const prod = { ...env, ...stripe, NODE_ENV: 'production', GITHUB_APP_WEBHOOK_SECRET: 'w'.repeat(30), QUEUE_URL: 'https://sqs.us-east-1.amazonaws.com/1/q' };
+  assert.throws(
+    () => loadApiConfig({ ...prod, STRIPE_SECRET_KEY: 'sk_live_SECRETVALUE0123456789' }),
+    (e: Error) => /STRIPE_SECRET_KEY: use a restricted key/.test(e.message) && !e.message.includes('SECRETVALUE'),
+  );
+});
