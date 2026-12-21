@@ -99,7 +99,7 @@ Goal: Free covers one project; Pro (Stripe subscription) covers ten, with a high
 - [x] `DELETE /me` cancels the subscription (deletes the Stripe customer) first
 - [x] Web: plan and billing on `/account`, paused projects and the limit on `/projects` and `/projects/new`, pricing in the FAQ
 - [x] Terms (fees, renewal, cancellation, failed payments, downgrade) and privacy policy (Stripe)
-- [ ] Verify end to end in a Stripe sandbox with `stripe listen` forwarding (checkout, cancel, failed renewal)
+- [x] Verify end to end in a Stripe sandbox with `stripe listen` forwarding: checkout, duplicate redelivery, portal cancellation (`cancel_at`), subscription ended, failed renewal on a test clock (past_due, 7-day grace)
 - [x] Sandbox: WAFGap Pro product (`txcd_10103001`) + $9/month price (tax exclusive), Managed Payments on, Portal saved
 - [ ] Production: account activation, Managed Payments, product + price, Portal and dunning settings, webhook endpoint, restricted key (SETUP §8e)
 
