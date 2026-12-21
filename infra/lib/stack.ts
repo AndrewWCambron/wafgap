@@ -55,7 +55,7 @@ export class WafgapStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
     const secret = new secrets.Secret(this, 'AppSecret', {
-      description: 'WAFGap: JSON object with DATABASE_URL, GITHUB_APP_PRIVATE_KEY, GITHUB_APP_WEBHOOK_SECRET, GITHUB_APP_CLIENT_SECRET, GITHUB_STATE_SECRET, CLERK_SECRET_KEY, EMAIL_UNSUBSCRIBE_SECRET, LLM_API_KEY (not needed when keyless) (DECISIONS #41, #50). Set by hand.',
+      description: 'WAFGap: JSON object with DATABASE_URL, GITHUB_APP_PRIVATE_KEY, GITHUB_APP_WEBHOOK_SECRET, GITHUB_APP_CLIENT_SECRET, GITHUB_STATE_SECRET, CLERK_SECRET_KEY, EMAIL_UNSUBSCRIBE_SECRET, STRIPE_SECRET_KEY + STRIPE_WEBHOOK_SECRET (billing), LLM_API_KEY (not needed when keyless) (DECISIONS #41, #50, #58). Set by hand.',
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
@@ -115,6 +115,9 @@ export class WafgapStack extends Stack {
       GITHUB_APP_CLIENT_ID: config.github.appClientId,
       // The worker enforces these and the API reports them (GET /projects/:id/usage): one source.
       MAX_ANALYSES_PER_PROJECT_PER_DAY: String(config.maxAnalysesPerProjectPerDay),
+      MAX_ANALYSES_PER_PROJECT_PER_DAY_PRO: String(config.maxAnalysesPerProjectPerDayPro),
+      // Issue links (worker) and Stripe Checkout return URLs (API).
+      APP_URL: config.appUrl ?? config.clerk.authorizedParties[0]!,
       MAX_ANALYSES_GLOBAL_PER_DAY: String(config.maxAnalysesGlobalPerDay),
     };
     const api = fn('Api', `${BACKEND}/api/lambda.ts`, {
@@ -126,6 +129,7 @@ export class WafgapStack extends Stack {
         CLERK_ISSUER: config.clerk.issuer,
         CLERK_AUTHORIZED_PARTIES: config.clerk.authorizedParties.join(','),
         GITHUB_OAUTH_REDIRECT_URL: config.github.oauthRedirectUrl,
+        ...(config.stripePriceId ? { STRIPE_PRICE_ID: config.stripePriceId } : {}),
         LOG_LEVEL: 'info',
       },
     });
@@ -142,7 +146,6 @@ export class WafgapStack extends Stack {
       role: workerRole,
       environment: {
         ...shared,
-        APP_URL: config.appUrl ?? config.clerk.authorizedParties[0]!,
         ...(config.llmModel ? { LLM_MODEL: config.llmModel } : {}),
         ...(fed
           ? {

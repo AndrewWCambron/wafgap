@@ -1,6 +1,7 @@
 import type { Selectable } from 'kysely';
 import type { Database } from './client.js';
 import { ConflictError } from '../errors.js';
+import { MAX_PROJECTS, planAt, type Plan } from '../billing/entitlement.js';
 import type { Projects } from './generated.js';
 
 /** A project as jobs see it. Deliberately excludes the ciphertexts (Cloudflare token, Slack URL). */
@@ -165,8 +166,16 @@ export async function deleteProject(db: Database, userId: string, projectId: str
   return Number(r.numDeletedRows) === 1;
 }
 
-/** DECISIONS #35: bounds polling and LLM cost per user. More could be a paid tier later. */
-export const MAX_PROJECTS_PER_USER = 10;
+
+/** DECISIONS #35, #58: bounds polling and LLM cost per user: 1 project on Free, 10 on Pro. */
+export function assertUnderProjectLimit(count: number, plan: Plan): void {
+  if (count < MAX_PROJECTS[plan]) return;
+  throw new ConflictError(
+    plan === 'free'
+      ? `The Free plan includes ${MAX_PROJECTS.free} project. Upgrade to Pro for up to ${MAX_PROJECTS.pro}.`
+      : `Project limit reached (${MAX_PROJECTS.pro}).`,
+  );
+}
 
 export async function countProjectsForUser(db: Database, userId: string): Promise<number> {
   const r = await db.selectFrom('projects').select((eb) => eb.fn.countAll<string>().as('n')).where('user_id', '=', userId).executeTakeFirstOrThrow();
@@ -190,13 +199,11 @@ export interface NewProject {
  * Inserts with the user row locked, so concurrent creates can't pass the per-user limit.
  * Duplicate (user, zone, repo) → ConflictError.
  */
-export async function insertProject(db: Database, p: NewProject): Promise<Project> {
+export async function insertProject(db: Database, p: NewProject, now: Date): Promise<Project> {
   try {
     return await db.transaction().execute(async (trx) => {
-      await trx.selectFrom('users').select('id').where('id', '=', p.userId).forUpdate().executeTakeFirstOrThrow();
-      if ((await countProjectsForUser(trx, p.userId)) >= MAX_PROJECTS_PER_USER) {
-        throw new ConflictError(`Project limit reached (${MAX_PROJECTS_PER_USER}).`);
-      }
+      const u = await trx.selectFrom('users').select('pro_until').where('id', '=', p.userId).forUpdate().executeTakeFirstOrThrow();
+      assertUnderProjectLimit(await countProjectsForUser(trx, p.userId), planAt(u.pro_until, now));
       const row = await trx
         .insertInto('projects')
         .values({

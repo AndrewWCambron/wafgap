@@ -19,6 +19,7 @@ import { createGitHubOAuth } from './github/oauth.js';
 import { createRepoReader } from './github/repo.js';
 import { sqsJobQueue } from './jobs/sqsQueue.js';
 import { createLlm, stsIdentityToken } from './llm/anthropic.js';
+import { createStripeBilling } from './billing/stripe.js';
 import type { WorkerDeps } from './worker/runner.js';
 
 const createCfClient = (token: string) => createCloudflareClient({ token });
@@ -42,10 +43,22 @@ export function buildApiDeps(env: Record<string, string | undefined>): AppDeps {
     logger: loggerOptions(c.LOG_LEVEL),
     limits: usageLimits(c),
     githubWebhookSecret: c.GITHUB_APP_WEBHOOK_SECRET,
+    billing: billingDeps(c),
     emailUnsubscribeSecret: c.EMAIL_UNSUBSCRIBE_SECRET,
     github,
     writes: c.QUEUE_URL ? { cipher: createTokenCipher(c), createCfClient, queue: sqsJobQueue(new SQSClient({}), c.QUEUE_URL) } : undefined,
   };
+}
+
+/** M9: Stripe billing, or off (logged once at init; everyone is on Free and can't upgrade). */
+function billingDeps(c: ReturnType<typeof loadApiConfig>): AppDeps['billing'] {
+  const { STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_ID, APP_URL } = c;
+  if (!STRIPE_SECRET_KEY || !STRIPE_WEBHOOK_SECRET || !STRIPE_PRICE_ID || !APP_URL) {
+    jsonLog('billing off: Stripe not configured', {});
+    return undefined;
+  }
+  jsonLog('billing on', { mode: STRIPE_SECRET_KEY.includes('_live_') ? 'live' : 'test' });
+  return { client: createStripeBilling({ secretKey: STRIPE_SECRET_KEY, priceId: STRIPE_PRICE_ID, appUrl: APP_URL }), webhookSecret: STRIPE_WEBHOOK_SECRET };
 }
 
 export function buildWorkerDeps(env: Record<string, string | undefined>): WorkerDeps {
@@ -68,7 +81,7 @@ export function buildWorkerDeps(env: Record<string, string | undefined>): Worker
     llm: llmDeps(c),
     osv: createOsvClient(),
     maxFindings: c.MAX_FINDINGS_PER_PROJECT,
-    limits: { perProjectPerDay: c.MAX_ANALYSES_PER_PROJECT_PER_DAY, globalPerDay: c.MAX_ANALYSES_GLOBAL_PER_DAY },
+    limits: { perProjectPerDay: c.MAX_ANALYSES_PER_PROJECT_PER_DAY, perProjectPerDayPro: c.MAX_ANALYSES_PER_PROJECT_PER_DAY_PRO, globalPerDay: c.MAX_ANALYSES_GLOBAL_PER_DAY },
     log: jsonLog,
   };
 }

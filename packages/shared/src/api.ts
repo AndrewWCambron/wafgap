@@ -89,6 +89,8 @@ export const ProjectUsageSchema = z.object({
   /** The UTC day the analysis count is for, and when it resets (next 00:00 UTC). */
   day: z.iso.date(),
   resetsAt: IsoDate,
+  /** The owner's plan (M9): it sets the daily analysis limit. */
+  plan: z.enum(['free', 'pro']),
   analyses: z.object({ used: z.number().int().nonnegative(), limit: z.number().int().nonnegative() }),
   analysisAvailable: z.boolean(),
   findings: z.object({
@@ -103,6 +105,36 @@ export const ProjectUsageSchema = z.object({
   }),
 });
 export type ProjectUsage = z.infer<typeof ProjectUsageSchema>;
+
+/**
+ * GET /billing (M9, DECISIONS #58): the caller's plan, from Stripe webhooks only. `paused` lists
+ * the caller's projects beyond the plan's allowance (not polled). `checkoutAvailable`: billing is
+ * configured on this server (the Upgrade and Manage buttons work).
+ */
+export const BillingSummarySchema = z.object({
+  plan: z.enum(['free', 'pro']),
+  status: z.enum(['incomplete', 'incomplete_expired', 'trialing', 'active', 'past_due', 'canceled', 'unpaid', 'paused']).nullable(),
+  /** Pro access ends at this time unless the subscription renews (null on Free). */
+  proUntil: IsoDate.nullable(),
+  currentPeriodEnd: IsoDate.nullable(),
+  cancelAtPeriodEnd: z.boolean(),
+  /** A renewal payment failed; Pro continues until proUntil while Stripe retries. */
+  paymentFailed: z.boolean(),
+  hasCustomer: z.boolean(),
+  checkoutAvailable: z.boolean(),
+  projects: z.object({ count: z.number().int().nonnegative(), limit: z.number().int().positive(), paused: z.array(z.uuid()) }),
+  limits: z.object({
+    free: z.object({ projects: z.number().int().positive(), analysesPerProjectPerDay: z.number().int().nonnegative() }),
+    pro: z.object({ projects: z.number().int().positive(), analysesPerProjectPerDay: z.number().int().nonnegative() }),
+  }),
+});
+export type BillingSummary = z.infer<typeof BillingSummarySchema>;
+
+/** POST /billing/checkout and POST /billing/portal: a Stripe-hosted page to send the browser to. */
+const stripeHosted = (host: string) =>
+  z.url({ protocol: /^https$/ }).refine((u) => new URL(u).hostname === host, `must be a ${host} URL`);
+export const BillingCheckoutResponseSchema = z.object({ url: stripeHosted('checkout.stripe.com') });
+export const BillingPortalResponseSchema = z.object({ url: stripeHosted('billing.stripe.com') });
 
 /**
  * projects.discovery (M8, DECISIONS #57): the worker's last route-discovery summary for the repo.

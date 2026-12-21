@@ -89,10 +89,24 @@ Goal: a Next.js app's route handlers become findings and get verdicts, like Expr
 - [x] Landing FAQ and docs list Next.js as supported
 - [x] Tell users when their repo isn't supported: when route discovery finds no routes, a notice on the project page names the framework detected from file names and manifests (`projects.discovery` jsonb) and counts the blocked requests that matched no route in 7 days. Unmatched requests alone never trigger it: scanners make them normal (DECISIONS #57)
 
+## M9 — Paid tier (Stripe)
+Goal: Free covers one project; Pro (Stripe subscription) covers ten, with a higher daily analysis cap (DECISIONS #58).
+- [x] Migration: Stripe ids, subscription status and `pro_until` on `users`; `stripe_events` for webhook idempotency
+- [x] Pure entitlement (`billing/entitlement.ts`): plan from the subscription's own dates; cancellation keeps Pro to the period end; 7-day grace on a failed renewal
+- [x] Plan limits: 1 / 10 projects (row-locked on create), per-plan daily analysis cap, projects over the allowance paused (poller + manual scans), computed not stored
+- [x] `GET /billing`, `POST /billing/checkout` (hosted Checkout with Managed Payments: Stripe is the merchant of record, DECISIONS #59), `POST /billing/portal` (Customer Portal)
+- [x] `POST /stripe/webhook`: signature over the raw bytes first; `checkout.session.completed`, `customer.subscription.updated`/`deleted`, `invoice.payment_failed`; re-read from Stripe under a row lock; event ids recorded; integration tests for duplicates, concurrency, ordering and retries
+- [x] `DELETE /me` cancels the subscription (deletes the Stripe customer) first
+- [x] Web: plan and billing on `/account`, paused projects and the limit on `/projects` and `/projects/new`, pricing in the FAQ
+- [x] Terms (fees, renewal, cancellation, failed payments, downgrade) and privacy policy (Stripe)
+- [x] Verify end to end in a Stripe sandbox with `stripe listen` forwarding: checkout, duplicate redelivery, portal cancellation (`cancel_at`), subscription ended, failed renewal on a test clock (past_due, 7-day grace)
+- [x] Sandbox: WAFGap Pro product (`txcd_10103001`) + $9/month price (tax exclusive), Managed Payments on, Portal saved
+- [ ] Production: account activation, Managed Payments, product + price, Portal and dunning settings, webhook endpoint, restricted key (SETUP §8e)
+
 ## Later (v2+)
 - Dynamic replay against a user-provided staging URL (needs SSRF protections first, see THREAT_MODEL T7)
 - FastAPI / Django route discovery
-- Bring-your-own LLM key, then Stripe
+- Annual billing (a second Price on the Pro product); dispute / refund / early-fraud-warning webhooks
 - Additional WAF providers, in this order. When this starts, move Cloudflare specifics behind a provider interface first:
   1. AWS WAF: customer-enabled WAF logging + a cross-account read role (`GetSampledRequests` is too limited)
   2. Coraza / ModSecurity: push ingestion (audit logs via HTTPS to a per-project ingest URL)

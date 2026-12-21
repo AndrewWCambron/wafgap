@@ -5,6 +5,8 @@
  */
 import { analysisFiles, MAX_FILES, type RouteDef } from '@wafgap/analyzer';
 import type { Database } from '../db/client.js';
+import { projectPlan } from '../db/billing.js';
+import type { Plan } from '../billing/entitlement.js';
 import { analysesToday, findingsForPlanning, noteUnanalyzable, type FindingForAnalysis } from '../db/analysis.js';
 import { filesFingerprint, type RepoSnapshot } from '../github/repo.js';
 import type { JobQueue } from './queue.js';
@@ -13,14 +15,20 @@ export const ROUTE_NOT_IN_REPO = 'route_not_in_repo';
 
 /** Today's remaining analyses for a project: the smaller of the two caps' room. */
 export async function analysisRoom(db: Database, projectId: string, now: Date, limits: AnalysisLimits): Promise<number> {
-  const used = await analysesToday(db, projectId, now);
-  return Math.min(limits.perProjectPerDay - used.project, limits.globalPerDay - used.global);
+  const [used, plan] = await Promise.all([analysesToday(db, projectId, now), projectPlan(db, projectId, now)]);
+  return Math.min(perProjectCap(limits, plan) - used.project, limits.globalPerDay - used.global);
 }
 
 export interface AnalysisLimits {
+  /** Per project per UTC day on the Free plan. */
   perProjectPerDay: number;
+  /** Per project per UTC day on the Pro plan (DECISIONS #58). */
+  perProjectPerDayPro: number;
   globalPerDay: number;
 }
+
+/** The per-project daily cap for the owner's plan. Deterministic (rule 4): plan from the DB, never the LLM. */
+export const perProjectCap = (limits: AnalysisLimits, plan: Plan): number => (plan === 'pro' ? limits.perProjectPerDayPro : limits.perProjectPerDay);
 
 /** The discovered route a finding belongs to. HEAD requests match GET routes; ANY matches any. */
 export function routeForFinding(f: Pick<FindingForAnalysis, 'routePattern' | 'method'>, routes: readonly RouteDef[]): RouteDef | undefined {
