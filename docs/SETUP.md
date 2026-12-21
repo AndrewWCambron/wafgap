@@ -39,8 +39,9 @@ The project domain is `wafgap.com`, with DNS on Cloudflare.
   - Automatic RLS: **on**, if offered
   - Already created it with the Data API on? **Project Settings → Data API → turn it off**
 - [ X ] Note the cloud connection strings, but **keep them for M5** (don't put them in `.env` yet):
-  - **Transaction pooler** → the M5 value of `DATABASE_URL` (IPv4, serverless-friendly; no prepared statements)
+  - **Transaction pooler** → the M5 value of `DATABASE_URL` (IPv4, serverless-friendly; no prepared statements). No `sslmode` needed: the backend always verifies TLS for a remote database and ignores TLS settings in the URL (DECISIONS #62). The host must end in `.pooler.supabase.com`
   - **Session pooler** → `DIRECT_DATABASE_URL` (migrations from your laptop). Don't use the "direct connection" string: it is IPv6-only and fails on many home networks
+- [ ] Database settings → SSL configuration: turn on **Enforce SSL**, so Postgres and the pooler refuse plaintext from any client, not just ours
 - [ X ] **M1–M4: `DATABASE_URL` in `.env` points at the local database**: `postgresql://postgres:postgres@127.0.0.1:54322/postgres`
 - [ X ] Locally: `pnpm exec supabase init` once in the repo root (this CLI version creates `supabase/config.jsonc`, not `config.toml`, and keeps the existing `supabase/migrations/`), then `pnpm db:start` for a local DB and `pnpm db:reset` to apply migrations
 - After a reboot, only `pnpm db:start` is needed (Docker Desktop must be running). Local data persists between restarts; `pnpm db:reset` wipes it
