@@ -201,7 +201,7 @@ Without these, billing is off: everyone is on Free (1 project) and the Upgrade b
 Local (sandbox):
 - [ ] Use a dedicated Stripe **sandbox** for WAFGap (Dashboard → sandboxes), not another project's account. `stripe login` in it
 - [ ] **Managed Payments** (Settings → Managed Payments → enable). Stripe, as Link, is the merchant of record: it calculates, collects, files and remits sales tax/VAT/GST, and handles fraud, disputes and payment support (DECISIONS #59). No tax registrations needed. Review there whether eligible refund requests are auto-approved
-- [ ] Product **WAFGap Pro** with tax code `txcd_10103001` (SaaS, business use; must be one labeled "Eligible for Managed Payments") and one recurring **Price**: $9.00 USD monthly, tax behavior **exclusive** (tax added on top). Copy the `price_…` into `.env` as `STRIPE_PRICE_ID`
+- [ ] Product **WAFGap Pro** with tax code `txcd_10103001` (SaaS, business use; must be one labeled "Eligible for Managed Payments") and one recurring **Price**: $19.00 USD monthly (DECISIONS #60), tax behavior **exclusive** (tax added on top). Copy the `price_…` into `.env` as `STRIPE_PRICE_ID`
 - [ ] Tax → Settings: a head office address (Stripe needs it on the account)
 - [ ] Settings → Business → **support email** (Stripe escalates customer questions there; it may refund if you don't answer within 48 h) and Settings → Checkout: links to `https://app.wafgap.com/terms` and `/privacy`
 - [ ] **Customer Portal** (Settings → Billing → Customer portal): allow cancellation **at the end of the billing period**, updating payment methods and viewing invoices; no plan switching. Save it in test mode and again in live mode
