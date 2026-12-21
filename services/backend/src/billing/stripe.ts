@@ -42,6 +42,7 @@ const SubscriptionSchema = z.object({
   id: z.string().regex(/^sub_[A-Za-z0-9]+$/),
   status: z.enum(SUBSCRIPTION_STATUSES),
   cancel_at_period_end: z.boolean(),
+  cancel_at: unix.nullable(),
   // Since API 2025-03-31.basil the billing period lives on the items.
   items: z.object({ data: z.array(z.object({ current_period_start: unix, current_period_end: unix })).min(1) }),
 });
@@ -55,6 +56,7 @@ export function toSnapshot(raw: unknown): SubscriptionSnapshot {
     id: s.id,
     status: s.status,
     cancelAtPeriodEnd: s.cancel_at_period_end,
+    cancelAt: s.cancel_at,
     currentPeriodStart: new Date(Math.min(...starts)),
     currentPeriodEnd: new Date(Math.max(...ends)),
   };

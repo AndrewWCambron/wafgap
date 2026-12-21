@@ -27,6 +27,17 @@ export interface SubscriptionSnapshot {
   currentPeriodStart: Date;
   currentPeriodEnd: Date;
   cancelAtPeriodEnd: boolean;
+  /**
+   * A scheduled cancellation time. Stripe's Customer Portal cancels "at period end" by setting this
+   * to the period end (not cancel_at_period_end), and the API can set any date.
+   */
+  cancelAt: Date | null;
+}
+
+/** When a scheduled cancellation ends access, or null if the subscription isn't set to cancel. */
+export function scheduledEnd(s: SubscriptionSnapshot): Date | null {
+  if (s.cancelAt) return s.cancelAt;
+  return s.cancelAtPeriodEnd ? s.currentPeriodEnd : null;
 }
 
 /** What the webhook writes to the user row. All null/false: no subscription worth recording. */
@@ -43,8 +54,9 @@ export const NO_SUBSCRIPTION: BillingState = { subscriptionId: null, status: nul
 /**
  * Until when one subscription grants Pro, from its own dates only (so a late or replayed webhook
  * computes the same answer):
- * - active / trialing: the period end. A cancellation keeps access to exactly that date (Stripe
- *   then sends customer.subscription.deleted); otherwise a couple of days' slack for the renewal.
+ * - active / trialing: the period end plus a couple of days' slack for the renewal. A scheduled
+ *   cancellation (cancel_at, or cancel_at_period_end) keeps access to exactly that time (Stripe then
+ *   sends customer.subscription.deleted).
  * - past_due: a renewal payment failed and Stripe is retrying. Grace from the start of the unpaid
  *   period, never past PAYMENT_GRACE_DAYS.
  * - incomplete (first payment not done), incomplete_expired, unpaid (retries exhausted),
@@ -54,7 +66,7 @@ export function subscriptionProUntil(s: SubscriptionSnapshot): Date | null {
   switch (s.status) {
     case 'active':
     case 'trialing':
-      return s.cancelAtPeriodEnd ? s.currentPeriodEnd : new Date(s.currentPeriodEnd.getTime() + RENEWAL_SLACK_DAYS * DAY_MS);
+      return scheduledEnd(s) ?? new Date(s.currentPeriodEnd.getTime() + RENEWAL_SLACK_DAYS * DAY_MS);
     case 'past_due':
       return new Date(s.currentPeriodStart.getTime() + PAYMENT_GRACE_DAYS * DAY_MS);
     default:
@@ -91,7 +103,8 @@ export function billingStateFrom(subs: readonly SubscriptionSnapshot[]): Billing
     subscriptionId: best.id,
     status: best.status,
     currentPeriodEnd: best.currentPeriodEnd,
-    cancelAtPeriodEnd: best.cancelAtPeriodEnd,
+    // Stored as "set to cancel" whichever way Stripe expressed it.
+    cancelAtPeriodEnd: scheduledEnd(best) !== null,
     proUntil: subscriptionProUntil(best),
   };
 }

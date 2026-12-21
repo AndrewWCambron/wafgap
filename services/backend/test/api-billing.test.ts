@@ -82,6 +82,7 @@ const period = (status: SubscriptionSnapshot['status'], over: Partial<Subscripti
   currentPeriodStart: new Date(Date.now() - DAY),
   currentPeriodEnd: new Date(Date.now() + 29 * DAY),
   cancelAtPeriodEnd: false,
+  cancelAt: null,
   ...over,
 });
 
@@ -245,6 +246,18 @@ test('cancellation keeps Pro until the period ends; customer.subscription.delete
   sum = await summary(app, u);
   assert.equal(sum.plan, 'free');
   assert.equal(sum.status, 'canceled');
+});
+
+test('portal cancellation (cancel_at = period end): Pro until exactly then, shown as cancelling', async () => {
+  const { app, subs } = setup();
+  const u = await customerUser();
+  const s = period('active');
+  subs.set(u.customerId, [{ ...s, cancelAt: s.currentPeriodEnd }]);
+  await deliver(app, stripeEvent('customer.subscription.updated', { object: 'subscription', customer: u.customerId }));
+  const sum = await summary(app, u);
+  assert.equal(sum.plan, 'pro');
+  assert.equal(sum.cancelAtPeriodEnd, true);
+  assert.equal(sum.proUntil, s.currentPeriodEnd.toISOString());
 });
 
 test('invoice.payment_failed: Pro continues through the grace period, then Free', async () => {

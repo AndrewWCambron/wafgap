@@ -20,6 +20,7 @@ const sub = (over: Partial<SubscriptionSnapshot> = {}): SubscriptionSnapshot => 
   currentPeriodStart: START,
   currentPeriodEnd: END,
   cancelAtPeriodEnd: false,
+  cancelAt: null,
   ...over,
 });
 
@@ -35,6 +36,15 @@ test('cancellation keeps access until exactly the period end, then nothing', () 
   assert.equal(planAt(until, new Date(END.getTime() - 1)), 'pro');
   assert.equal(planAt(until, END), 'free');
   assert.equal(subscriptionProUntil(sub({ status: 'canceled' })), null);
+});
+
+test('the Customer Portal\'s cancellation (cancel_at = period end) ends Pro exactly then and counts as cancelling', () => {
+  const s = sub({ cancelAt: END });
+  assert.deepEqual(subscriptionProUntil(s), END);
+  assert.equal(billingStateFrom([s]).cancelAtPeriodEnd, true);
+  // A custom earlier cancel date wins over the period end.
+  const early = new Date(END.getTime() - 10 * DAY);
+  assert.deepEqual(subscriptionProUntil(sub({ cancelAt: early })), early);
 });
 
 test('past_due: grace from the start of the unpaid period, whatever time the webhook arrives', () => {
@@ -71,10 +81,12 @@ test('toSnapshot: reads the billing period from the items (API basil+) and rejec
     id: 'sub_1Abc',
     status: 'active',
     cancel_at_period_end: true,
+    cancel_at: null,
     items: { data: [{ current_period_start: START.getTime() / 1000, current_period_end: END.getTime() / 1000 }] },
     customer: 'cus_X',
   };
-  assert.deepEqual(toSnapshot(raw), { id: 'sub_1Abc', status: 'active', cancelAtPeriodEnd: true, currentPeriodStart: START, currentPeriodEnd: END });
+  assert.deepEqual(toSnapshot(raw), { id: 'sub_1Abc', status: 'active', cancelAtPeriodEnd: true, cancelAt: null, currentPeriodStart: START, currentPeriodEnd: END });
+  assert.deepEqual(toSnapshot({ ...raw, cancel_at_period_end: false, cancel_at: END.getTime() / 1000 }).cancelAt, END);
   assert.throws(() => toSnapshot({ ...raw, status: 'weird' }));
   assert.throws(() => toSnapshot({ ...raw, items: { data: [] } }));
 });
