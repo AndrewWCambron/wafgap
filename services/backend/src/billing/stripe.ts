@@ -1,6 +1,7 @@
 /**
- * The Stripe calls WAFGap makes (M9, DECISIONS #58), behind an interface so tests use a fake.
- * Hosted Checkout and the Customer Portal: no card data ever touches WAFGap. The secret key is a
+ * The Stripe calls WAFGap makes (M9, DECISIONS #58, #59), behind an interface so tests use a fake.
+ * Hosted Checkout with Managed Payments (Stripe, as Link, is the merchant of record: tax, fraud,
+ * disputes) and the Customer Portal: no card data ever touches WAFGap. The secret key is a
  * restricted key (Customers write, Checkout Sessions write, Customer portal write, Subscriptions
  * read) and is never logged. The SDK retries 429/5xx with backoff and idempotency keys.
  */
@@ -59,6 +60,25 @@ export function toSnapshot(raw: unknown): SubscriptionSnapshot {
   };
 }
 
+/**
+ * The Pro Checkout Session (DECISIONS #59). Managed Payments: Stripe calculates, collects and remits
+ * tax, so automatic_tax, customer_update, adaptive_pricing, payment_method_types and
+ * payment_method_configuration must NOT be sent (Stripe rejects them); it collects the name and
+ * billing address itself and saves them on the customer.
+ */
+export function checkoutSessionParams(c: Pick<StripeBillingConfig, 'priceId' | 'appUrl'>, input: { customerId: string; userId: string }): Stripe.Checkout.SessionCreateParams {
+  return {
+    mode: 'subscription',
+    customer: input.customerId,
+    client_reference_id: input.userId,
+    line_items: [{ price: c.priceId, quantity: 1 }],
+    managed_payments: { enabled: true },
+    success_url: `${c.appUrl}/account?billing=success`,
+    cancel_url: `${c.appUrl}/account?billing=canceled`,
+    integration_identifier: CHECKOUT_INTEGRATION_ID,
+  };
+}
+
 export class BillingUpstreamError extends Error {
   override readonly name = 'BillingUpstreamError';
 }
@@ -78,19 +98,7 @@ export function createStripeBilling(c: StripeBillingConfig): BillingClient {
       return customer.id;
     },
     async createCheckoutSession({ customerId, userId }) {
-      const session = await stripe.checkout.sessions.create({
-        mode: 'subscription',
-        customer: customerId,
-        client_reference_id: userId,
-        line_items: [{ price: c.priceId, quantity: 1 }],
-        // Stripe Tax: Checkout collects the address it needs and saves it on the customer.
-        automatic_tax: { enabled: true },
-        customer_update: { address: 'auto', name: 'auto' },
-        // No payment_method_types: dynamic payment methods from the Dashboard.
-        success_url: `${c.appUrl}/account?billing=success`,
-        cancel_url: `${c.appUrl}/account?billing=canceled`,
-        integration_identifier: CHECKOUT_INTEGRATION_ID,
-      });
+      const session = await stripe.checkout.sessions.create(checkoutSessionParams(c, { customerId, userId }));
       return url(session.url, 'checkout.stripe.com');
     },
     async createPortalSession(customerId) {

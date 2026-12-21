@@ -94,13 +94,14 @@ Goal: Free covers one project; Pro (Stripe subscription) covers ten, with a high
 - [x] Migration: Stripe ids, subscription status and `pro_until` on `users`; `stripe_events` for webhook idempotency
 - [x] Pure entitlement (`billing/entitlement.ts`): plan from the subscription's own dates; cancellation keeps Pro to the period end; 7-day grace on a failed renewal
 - [x] Plan limits: 1 / 10 projects (row-locked on create), per-plan daily analysis cap, projects over the allowance paused (poller + manual scans), computed not stored
-- [x] `GET /billing`, `POST /billing/checkout` (hosted Checkout, Stripe Tax), `POST /billing/portal` (Customer Portal)
+- [x] `GET /billing`, `POST /billing/checkout` (hosted Checkout with Managed Payments: Stripe is the merchant of record, DECISIONS #59), `POST /billing/portal` (Customer Portal)
 - [x] `POST /stripe/webhook`: signature over the raw bytes first; `checkout.session.completed`, `customer.subscription.updated`/`deleted`, `invoice.payment_failed`; re-read from Stripe under a row lock; event ids recorded; integration tests for duplicates, concurrency, ordering and retries
 - [x] `DELETE /me` cancels the subscription (deletes the Stripe customer) first
 - [x] Web: plan and billing on `/account`, paused projects and the limit on `/projects` and `/projects/new`, pricing in the FAQ
 - [x] Terms (fees, renewal, cancellation, failed payments, downgrade) and privacy policy (Stripe)
 - [ ] Verify end to end in a Stripe sandbox with `stripe listen` forwarding (checkout, cancel, failed renewal)
-- [ ] Production: Stripe product + price, Tax registrations, Portal and dunning settings, webhook endpoint, restricted key (SETUP §8e)
+- [x] Sandbox: WAFGap Pro product (`txcd_10103001`) + $9/month price (tax exclusive), Managed Payments on, Portal saved
+- [ ] Production: account activation, Managed Payments, product + price, Portal and dunning settings, webhook endpoint, restricted key (SETUP §8e)
 
 ## Later (v2+)
 - Dynamic replay against a user-provided staging URL (needs SSRF protections first, see THREAT_MODEL T7)

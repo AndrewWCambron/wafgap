@@ -9,7 +9,7 @@ import {
   subscriptionProUntil,
   type SubscriptionSnapshot,
 } from '../src/billing/entitlement.js';
-import { isStripeHostedUrl, toSnapshot } from '../src/billing/stripe.js';
+import { checkoutSessionParams, isStripeHostedUrl, toSnapshot } from '../src/billing/stripe.js';
 
 const DAY = 86_400_000;
 const START = new Date('2027-01-01T00:00:00Z');
@@ -84,5 +84,18 @@ test('SECURITY: only Stripe-hosted https URLs are redirect targets', () => {
   assert.ok(isStripeHostedUrl('https://billing.stripe.com/p/session/x', 'billing.stripe.com'));
   for (const u of ['http://checkout.stripe.com/x', 'https://checkout.stripe.com.evil.com/x', 'https://evil.com/?checkout.stripe.com', 'javascript:alert(1)', 'https://billing.stripe.com/x']) {
     assert.equal(isStripeHostedUrl(u, 'checkout.stripe.com'), false, u);
+  }
+});
+
+test('Checkout uses Managed Payments and none of the parameters it forbids', () => {
+  const p = checkoutSessionParams({ priceId: 'price_1Abc', appUrl: 'https://app.wafgap.com' }, { customerId: 'cus_X', userId: 'u-1' });
+  assert.deepEqual(p.managed_payments, { enabled: true });
+  assert.equal(p.mode, 'subscription');
+  assert.equal(p.customer, 'cus_X');
+  assert.equal(p.client_reference_id, 'u-1');
+  assert.deepEqual(p.line_items, [{ price: 'price_1Abc', quantity: 1 }]);
+  assert.equal(p.success_url, 'https://app.wafgap.com/account?billing=success');
+  for (const k of ['automatic_tax', 'customer_update', 'adaptive_pricing', 'payment_method_types', 'payment_method_configuration', 'tax_id_collection', 'invoice_creation']) {
+    assert.equal(k in p, false, `${k} is not allowed with Managed Payments`);
   }
 });

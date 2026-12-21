@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 2026-12-19
+Last updated: 2026-12-21
 
 WAFGap ("we") is run by Andrew Cambron, an individual in the United States, who is responsible for the personal data described here. It is a service that reads the attacks Cloudflare's WAF blocked on your site, matches them to the routes in your GitHub repository, and checks whether your code would have handled them without the WAF. This page explains what data we collect to do that, where it goes, how long we keep it, and how to delete it. It describes what the code in this repository does; if the two ever disagree, the code is a bug to fix and we'll correct it.
 
@@ -10,7 +10,7 @@ Questions or requests: [privacy@wafgap.com](mailto:privacy@wafgap.com). Using th
 
 **Your account.** Sign-in is handled by Clerk, which stores your email address, name and sign-in methods. Our database stores only Clerk's ID for you and, after you link GitHub, your GitHub username and the IDs of the GitHub App installations you link, plus whether you get the weekly email and the last week it was sent. To send that email, we read your email address from Clerk at the moment of sending; we don't store it.
 
-**Your plan.** If you upgrade to Pro, payment is handled by Stripe: it collects your card details, billing name, email address and billing address (to calculate tax), and we never see your card number. Our database stores only Stripe's customer and subscription IDs for you, the subscription's status, when the current period ends, whether it's set to cancel, and until when you have Pro.
+**Your plan.** If you upgrade to Pro, the purchase is made through Link, Stripe's merchant of record service: Stripe and Link collect your card details, billing name, email address and billing address (to calculate tax), and may offer you a Link account to manage the subscription. We never see your card number. Our database stores only Stripe's customer and subscription IDs for you, the subscription's status, when the current period ends, whether it's set to cancel, and until when you have Pro.
 
 **Your projects.** For each project: its name, your Cloudflare zone ID and hostnames, the GitHub repository and installation it uses, your settings (polling, GitHub issues), and the Slack webhook URL if you add one. Your **Cloudflare API token** and your **Slack webhook URL** are encrypted with AWS KMS as soon as they arrive, bound to that project, and never shown again.
 
@@ -31,7 +31,7 @@ Questions or requests: [privacy@wafgap.com](mailto:privacy@wafgap.com). Using th
 | **Slack** | A short message per newly exposed finding: method, route, attack type, confidence, count and links. No code or analysis text. | Only if you add a webhook. |
 | **Amazon SES** (AWS) | Your email address and the weekly digest: per project, its name, counts, and the method, route and attack type of endpoints that look exposed, with links. No attack data, code or analysis text. | The weekly email, on by default. Weeks without activity send nothing. |
 | **Cloudflare** | Read-only queries made with your token. | To fetch blocked requests. |
-| **Stripe** | Only if you upgrade: our ID for your account, and what you enter at checkout (card, name, email, billing address). | To take payments, calculate tax and manage your subscription. Stripe is responsible for its own handling of payment data ([Stripe's privacy policy](https://stripe.com/privacy)). |
+| **Stripe (Link)** | Only if you upgrade: our ID for your account, and what you enter at checkout (card, name, email, billing address). | Link is the seller of record for the purchase: it takes the payment, calculates and remits tax, sends receipts and handles payment support. Stripe is responsible for its own handling of this data ([Stripe's privacy policy](https://stripe.com/privacy), [Link's privacy policy](https://link.com/privacy)). |
 | **OSV.dev** | Public vulnerability IDs and package names. Never your code. | To check dependency versions. |
 
 We use these providers to run the service:
@@ -43,7 +43,7 @@ We use these providers to run the service:
 | Amazon Web Services | Runs the API and background jobs, encryption keys (KMS), secrets, logs, the weekly email (SES) | United States (us-east-1) |
 | Supabase | Database | United States (East) |
 | Cloudflare | Protects our own API (api.wafgap.com) and handles @wafgap.com email | Global network |
-| Stripe | Payments, tax and subscriptions (Pro only) | United States |
+| Stripe (Link) | Payments, tax and subscriptions as merchant of record (Pro only) | United States |
 | Anthropic | Code analysis (above) | United States |
 | GitHub | Code access and issues (above) | United States |
 

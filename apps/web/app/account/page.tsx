@@ -115,7 +115,7 @@ function Billing({ billing, returned }: { billing: BillingSummary; returned: str
       )}
       {!billing.checkoutAvailable && <p className="text-sm text-zinc-500">Upgrades aren&apos;t available right now.</p>}
       <p className="text-xs text-zinc-500">
-        Payments are handled by Stripe; WAFGap never sees your card. Prices include or add tax depending on where you are, as shown at checkout.
+        Pro is sold through Link, Stripe&apos;s merchant of record service, which handles payment, tax and receipts. WAFGap never sees your card. Tax is added at checkout where it applies.
       </p>
     </div>
   );
