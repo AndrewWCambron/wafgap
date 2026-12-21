@@ -3,14 +3,7 @@
  */
 import type { Database } from '../db/client.js';
 
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
-
-/** True only for a postgres URL whose host is the local machine. */
-export function isLocalDatabaseUrl(url: string): boolean {
-  if (!URL.canParse(url)) return false;
-  const u = new URL(url);
-  return /^postgres(ql)?:$/.test(u.protocol) && LOCAL_HOSTS.has(u.hostname);
-}
+export { isLocalDatabaseUrl } from '../db/connection.js';
 
 export const DEV_CLERK_USER_ID = 'dev_local_user';
 /** Obviously fake: real GitHub installation ids are positive. */

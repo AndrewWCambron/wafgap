@@ -29,7 +29,7 @@ src/
 
 Lambda rules:
 - **Initialize expensive things at module scope, not inside the handler:** config, secrets, DB pool, SDK clients. Warm invocations reuse them.
-- **DB pool: `max: 1` per Lambda instance**, the Supabase **transaction pooler** URL, no prepared statements. Concurrency × 1 = max connections, so reserved concurrency bounds DB load. `createDb` (`src/db/client.ts`) does this. node-postgres only prepares statements for queries with a `name`, and Kysely never names them: **never pass `name` to a raw pg query.**
+- **DB pool: `max: 1` per Lambda instance**, the Supabase **transaction pooler** URL, no prepared statements. Concurrency × 1 = max connections, so reserved concurrency bounds DB load. `createDb` (`src/db/client.ts`) does this. node-postgres only prepares statements for queries with a `name`, and Kysely never names them: **never pass `name` to a raw pg query.** Any database not on this machine is reached only over verified TLS (`src/db/connection.ts`, DECISIONS #62): never open a `pg` connection another way.
 - DB rows use the generated snake_case types (`src/db/generated.ts`, no `CamelCasePlugin`: it would also rename keys inside jsonb). Repositories map to camelCase. int8 columns are parsed to `number` (throws above 2^53).
 - **Worker returns partial batch failures** (`{ batchItemFailures: [{ itemIdentifier }] }`) so one bad message doesn't retry the whole batch. The SQS event source has `ReportBatchItemFailures` enabled.
 - **Every job finishes well inside the function timeout** (worker: 5 min). If a poll might exceed it (a huge backlog), process one time window, save the cursor and enqueue a follow-up `poll_project`. Never loop until done.

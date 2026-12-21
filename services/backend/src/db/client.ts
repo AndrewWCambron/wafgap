@@ -1,5 +1,6 @@
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
+import { connectionConfig } from './connection.js';
 import type { DB } from './generated.js';
 
 export type Database = Kysely<DB>;
@@ -37,7 +38,8 @@ export interface CreateDbOptions {
 }
 
 /**
- * Builds the Kysely client. Create it once at module scope and reuse it.
+ * Builds the Kysely client. Create it once at module scope and reuse it. A database that isn't on
+ * this machine is only reached over verified TLS, whatever the URL says (`connectionConfig`).
  *
  * Supabase's transaction pooler doesn't support prepared statements. node-postgres only creates
  * one when a query has a `name`, and Kysely never names queries, so nothing needs disabling.
@@ -45,7 +47,7 @@ export interface CreateDbOptions {
  */
 export function createDb(connectionString: string, options: CreateDbOptions = {}) {
   const pool = new pg.Pool({
-    connectionString,
+    ...connectionConfig(connectionString),
     max: options.max ?? 1,
     types,
   });
