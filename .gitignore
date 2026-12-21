@@ -22,3 +22,6 @@ supabase/.temp/
 .claude/settings.local.json
 *:Zone.Identifier
 package-lock.json
+
+# Claude Code worktrees (claude -w <name>)
+.claude/worktrees/
