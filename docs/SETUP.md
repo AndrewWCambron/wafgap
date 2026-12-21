@@ -213,7 +213,7 @@ Local (sandbox):
 Production:
 - [ ] **Activate the live account** (business details, bank account, identity) and pass the Managed Payments eligibility review
 - [ ] Repeat Managed Payments, the product/price, head office, support email, Checkout links, Portal and failed-payment settings in **live mode**
-- [ ] Webhook endpoint (Developers → Webhooks → Add endpoint): `https://api.wafgap.com/stripe/webhook`, the four events above only. Check that Cloudflare's WAF on api.wafgap.com doesn't block Stripe's deliveries (Security → Events); allowlisting [Stripe's webhook IPs](https://docs.stripe.com/ips) in a skip rule is the safest
+- [ ] Webhook endpoint (Developers → Webhooks → Add endpoint): `https://api.wafgap.com/stripe/webhook`, the four events above only. **Check the list says `customer.subscription.updated`, not `customer.subscription.created`:** the names differ only at the end, and with `created` instead, Checkout still works but portal cancellations never reach WAFGap (the API logs `ignored` for `created`, nothing for the cancellation). Check that Cloudflare's WAF on api.wafgap.com doesn't block Stripe's deliveries (Security → Events); allowlisting [Stripe's webhook IPs](https://docs.stripe.com/ips) in a skip rule is the safest
 - [ ] A **live** restricted key with the same four permissions
 - [ ] **Deploy first** (the running code rejects unknown keys in the secret), with `"stripePriceId": "price_…"` (live) in `infra/deploy.config.json`. Then add `STRIPE_SECRET_KEY` (`rk_live_…`) and `STRIPE_WEBHOOK_SECRET` (the endpoint's `whsec_…`) to the secret and force a cold start (`cdk deploy` again). The API logs `billing on` with `mode: live`
 - [ ] Apply the migration to the cloud database before deploying the code (the human runs it)
