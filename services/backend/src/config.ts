@@ -6,7 +6,7 @@ import { z } from 'zod';
  * Grows as features land (Cloudflare, GitHub, LLM, KMS...). Never put secret values in errors.
  */
 /** THREAT_MODEL T2 defaults; the env vars below override them. The API shows them (GET .../usage). */
-export const LIMIT_DEFAULTS = { maxFindings: 100, perProjectPerDay: 20, perProjectPerDayPro: 100, globalPerDay: 500, freePerDay: 350 } as const;
+export const LIMIT_DEFAULTS = { maxFindings: 100, perProjectPerDay: 20, perProjectPerDayPro: 100, globalPerDay: 100, freePerDay: 100 } as const;
 
 /** The limits the worker enforces and the API reports, from one config. */
 export const usageLimits = (c: {
@@ -38,7 +38,7 @@ const ConfigSchema = z.object({
   /** THREAT_MODEL T2 / rule 6: LLM analyses per project per UTC day, and across all projects. */
   MAX_ANALYSES_PER_PROJECT_PER_DAY: z.coerce.number().int().nonnegative().default(LIMIT_DEFAULTS.perProjectPerDay),
   MAX_ANALYSES_GLOBAL_PER_DAY: z.coerce.number().int().nonnegative().default(LIMIT_DEFAULTS.globalPerDay),
-  /** DECISIONS #66: all Free users together, so the rest of the global cap is kept for Pro. */
+  /** DECISIONS #66: all Free users together. Below the global cap, the rest is kept for Pro; equal while Pro is closed (#67). */
   MAX_ANALYSES_FREE_PER_DAY: z.coerce.number().int().nonnegative().default(LIMIT_DEFAULTS.freePerDay),
   /** M9 (DECISIONS #58): the per-project daily cap on the Pro plan. The global cap still applies. */
   MAX_ANALYSES_PER_PROJECT_PER_DAY_PRO: z.coerce.number().int().nonnegative().default(LIMIT_DEFAULTS.perProjectPerDayPro),
@@ -123,8 +123,11 @@ export const GITHUB_LINK_VARS = [
   'GITHUB_OAUTH_REDIRECT_URL',
 ] as const;
 
-/** M9 billing (DECISIONS #58): all three, or none (billing routes off; everyone is on Free). */
-export const STRIPE_VARS = ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'STRIPE_PRICE_ID'] as const;
+/**
+ * M9 billing (DECISIONS #58): both keys, or neither (billing routes off; everyone is on Free).
+ * STRIPE_PRICE_ID opens Pro to new subscribers; without it existing ones can still be managed (#67).
+ */
+export const STRIPE_KEYS = ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'] as const;
 
 const ApiConfigSchema = ConfigSchema.extend({
   /**
@@ -162,17 +165,17 @@ const ApiConfigSchema = ConfigSchema.extend({
   STRIPE_SECRET_KEY: z.string().regex(/^(rk|sk)_(test|live)_[A-Za-z0-9]{10,}$/, 'must be a Stripe secret key (rk_… or sk_…)').optional(),
   /** Secret. The webhook endpoint's signing secret (whsec_…); `stripe listen` prints one locally. */
   STRIPE_WEBHOOK_SECRET: z.string().regex(/^whsec_[A-Za-z0-9+/=]{10,}$/, 'must be a webhook signing secret (whsec_…)').optional(),
-  /** The Pro plan's recurring Price (price_…). Not secret. */
+  /** The Pro plan's recurring Price (price_…). Not secret. Omit to close Pro to new subscribers. */
   STRIPE_PRICE_ID: z.string().regex(/^price_[A-Za-z0-9]{6,}$/, 'must be a Stripe Price id (price_…)').optional(),
 })
   .refine((c) => c.NODE_ENV !== 'production' || c.GITHUB_APP_WEBHOOK_SECRET, { message: 'required in production', path: ['GITHUB_APP_WEBHOOK_SECRET'] })
   .refine((c) => c.NODE_ENV !== 'production' || c.QUEUE_URL, { message: 'required in production', path: ['QUEUE_URL'] })
   .superRefine((c, ctx) => {
-    const stripeSet = STRIPE_VARS.filter((k) => c[k] !== undefined);
-    if (stripeSet.length > 0 && stripeSet.length < STRIPE_VARS.length) {
-      for (const k of STRIPE_VARS.filter((k) => c[k] === undefined)) ctx.addIssue({ code: 'custom', path: [k], message: 'set all Stripe variables or none' });
+    const stripeOn = [...STRIPE_KEYS, 'STRIPE_PRICE_ID' as const].some((k) => c[k] !== undefined);
+    if (stripeOn) {
+      for (const k of STRIPE_KEYS.filter((k) => c[k] === undefined)) ctx.addIssue({ code: 'custom', path: [k], message: 'set both Stripe keys or neither' });
     }
-    if (stripeSet.length > 0 && !c.APP_URL) ctx.addIssue({ code: 'custom', path: ['APP_URL'], message: 'required with Stripe (Checkout return URLs)' });
+    if (stripeOn && !c.APP_URL) ctx.addIssue({ code: 'custom', path: ['APP_URL'], message: 'required with Stripe (Checkout return URLs)' });
     if (c.NODE_ENV === 'production' && c.STRIPE_SECRET_KEY?.startsWith('sk_')) {
       ctx.addIssue({ code: 'custom', path: ['STRIPE_SECRET_KEY'], message: 'use a restricted key (rk_…) in production' });
     }

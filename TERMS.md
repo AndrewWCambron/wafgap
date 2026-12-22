@@ -10,17 +10,7 @@ Our [privacy policy](https://app.wafgap.com/privacy) explains what data we colle
 
 WAFGap reads the requests your Cloudflare WAF blocked, matches them to routes in your GitHub repository, and uses automated analysis, including a large language model (LLM), to estimate whether your code would have handled those attacks without the WAF. It can also open GitHub issues, post to Slack and send you a weekly email.
 
-The Service has a free plan and a paid plan ("Pro"), described below. We may change the Service, add or remove features, change usage limits (some apply on every plan, such as daily analysis caps), or stop offering it. If we shut the Service down, we'll try to give you at least 30 days' notice, and we'll refund the unused part of any Pro period you've paid for.
-
-## Plans, fees and billing
-
-- **Free** includes one project. **Pro** includes more projects and higher daily analysis limits, as shown on your Account page and at checkout. Limits on either plan may change; we'll tell you before lowering Pro's limits during a period you've paid for.
-- **Payment.** Pro is a subscription billed in advance each billing period at the price shown at checkout, plus any sales tax, VAT or similar tax that applies where you are. Payments are processed by Stripe's Link, which acts as the reseller and merchant of record for the purchase: it collects the payment and the tax, issues your receipts and invoices, and handles payment questions and disputes. Link's terms apply to the purchase itself; these terms apply to the Service. We never see or store your full card number.
-- **Renewal.** Pro renews automatically at the end of each period until you cancel. We'll give you notice before any price change takes effect, and you can cancel before it does.
-- **Cancellation.** Cancel at any time from **Account → Manage billing** (or your Link account). Pro stays on until the end of the period you've paid for and then ends; we don't give partial refunds for the rest of a period, except where the law requires it, as stated above, or as Link decides when handling a refund request.
-- **Failed payments.** If a renewal payment fails, Pro stays on for up to 7 days while the payment is retried. If it still hasn't been paid, your account moves to the Free plan.
-- **Moving to Free.** When Pro ends, your oldest project keeps running and your other projects are paused: they aren't polled or scanned, but their data stays until you delete it. Upgrading again resumes them.
-- **Deleting your account** cancels Pro immediately, without a refund for the rest of the period.
+The Service is free. Each account includes one project, and daily limits apply to code analyses, per project and for the whole Service. We may change the Service, add or remove features, change these limits, or stop offering it. If we shut the Service down, we'll try to give you at least 30 days' notice. If we ever offer a paid plan, we'll publish its terms first, and you'll only pay if you choose it.
 
 ## Your account
 
@@ -60,7 +50,7 @@ The Service is not a security audit, penetration test or professional advice, an
 
 ## Third-party services
 
-The Service depends on services run by others, including Cloudflare, GitHub, Anthropic, Slack, Clerk, Vercel, Supabase, Stripe and Amazon Web Services. Your use of Cloudflare, GitHub and Slack is governed by your own agreements with them. We're not responsible for their availability or actions. WAFGap is not affiliated with or endorsed by Cloudflare, Inc., GitHub, Inc., Anthropic PBC or Slack Technologies; their names are used only to describe what the Service works with.
+The Service depends on services run by others, including Cloudflare, GitHub, Anthropic, Slack, Clerk, Vercel, Supabase and Amazon Web Services. Your use of Cloudflare, GitHub and Slack is governed by your own agreements with them. We're not responsible for their availability or actions. WAFGap is not affiliated with or endorsed by Cloudflare, Inc., GitHub, Inc., Anthropic PBC or Slack Technologies; their names are used only to describe what the Service works with.
 
 ## Open source
 

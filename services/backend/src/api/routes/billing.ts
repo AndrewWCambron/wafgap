@@ -19,6 +19,8 @@ import { perUserLimiter } from './projectWrites.js';
 export interface BillingDeps {
   client: BillingClient;
   webhookSecret: string;
+  /** False while Pro is closed to new subscribers (DECISIONS #67). Portal, webhook and account deletion still work. */
+  checkoutOpen: boolean;
 }
 
 export const STRIPE_WEBHOOK_BODY_LIMIT_BYTES = 512 * 1024;
@@ -58,8 +60,9 @@ export function billingRoutes(app: FastifyInstance, deps: { db: Database; billin
       currentPeriodEnd: iso(b.currentPeriodEnd),
       cancelAtPeriodEnd: b.cancelAtPeriodEnd,
       paymentFailed: b.status === 'past_due' || b.status === 'unpaid',
-      hasCustomer: b.customerId !== null,
-      checkoutAvailable: billing !== undefined,
+      // Without Stripe there is no portal to send a customer to.
+      hasCustomer: billing !== undefined && b.customerId !== null,
+      checkoutAvailable: billing?.checkoutOpen ?? false,
       projects: { count, limit: MAX_PROJECTS[plan], paused },
       limits: {
         free: { projects: MAX_PROJECTS.free, analysesPerProjectPerDay: deps.limits.perProjectPerDay },
@@ -75,7 +78,7 @@ export function billingRoutes(app: FastifyInstance, deps: { db: Database; billin
     if (wait !== null) throw new RateLimitedError(`At most ${BILLING_SESSIONS_PER_MINUTE} billing requests per minute.`, wait);
   };
 
-  app.post('/billing/checkout', async (req) => {
+  if (billing.checkoutOpen) app.post('/billing/checkout', async (req) => {
     const userId = req.auth!.userId;
     rateLimit(userId);
     const b = await getUserBilling(db, userId);

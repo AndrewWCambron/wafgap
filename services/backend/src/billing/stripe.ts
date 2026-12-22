@@ -24,7 +24,8 @@ export interface BillingClient {
 
 export interface StripeBillingConfig {
   secretKey: string;
-  priceId: string;
+  /** Undefined while Pro is closed to new subscribers: everything but Checkout works. */
+  priceId: string | undefined;
   /** The dashboard origin Checkout and the Portal return to. */
   appUrl: string;
 }
@@ -68,7 +69,7 @@ export function toSnapshot(raw: unknown): SubscriptionSnapshot {
  * payment_method_configuration must NOT be sent (Stripe rejects them); it collects the name and
  * billing address itself and saves them on the customer.
  */
-export function checkoutSessionParams(c: Pick<StripeBillingConfig, 'priceId' | 'appUrl'>, input: { customerId: string; userId: string }): Stripe.Checkout.SessionCreateParams {
+export function checkoutSessionParams(c: { priceId: string; appUrl: string }, input: { customerId: string; userId: string }): Stripe.Checkout.SessionCreateParams {
   return {
     mode: 'subscription',
     customer: input.customerId,
@@ -100,7 +101,8 @@ export function createStripeBilling(c: StripeBillingConfig): BillingClient {
       return customer.id;
     },
     async createCheckoutSession({ customerId, userId }) {
-      const session = await stripe.checkout.sessions.create(checkoutSessionParams(c, { customerId, userId }));
+      if (!c.priceId) throw new BillingUpstreamError('stripe: checkout is closed');
+      const session = await stripe.checkout.sessions.create(checkoutSessionParams({ priceId: c.priceId, appUrl: c.appUrl }, { customerId, userId }));
       return url(session.url, 'checkout.stripe.com');
     },
     async createPortalSession(customerId) {

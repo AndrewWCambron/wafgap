@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { BillingSummarySchema, MeSettingsSchema, type BillingSummary } from "@wafgap/shared";
 import { api } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
-import { billingActions, billingStatusLine } from "@/lib/billing";
+import { billingActions, billingStatusLine, showPlans } from "@/lib/billing";
 import { ErrorNote, Loading } from "../components";
 import { EmailDigestForm } from "./email-form";
 import { DeleteAccountForm } from "./delete-form";
@@ -68,7 +68,9 @@ async function Account({ searchParams }: { searchParams: PageProps<"/account">["
             <li>Issues WAFGap opened stay in your repositories. Close or delete them on GitHub if you like.</li>
             <li>Database backups that still hold your data expire within about 14 days.</li>
             <li>Server logs, which never contain tokens or code, expire within 14 days.</li>
-            <li>A Pro subscription is canceled immediately, with no refund for the rest of the period. Stripe keeps its payment records as the law requires.</li>
+            {showPlans(billing) && (
+              <li>A Pro subscription is canceled immediately, with no refund for the rest of the period. Stripe keeps its payment records as the law requires.</li>
+            )}
           </ul>
         </div>
         <DeleteAccountForm />
@@ -87,6 +89,17 @@ function Billing({ billing, returned }: { billing: BillingSummary; returned: str
   const status = billingStatusLine(billing);
   const actions = billingActions(billing);
   const { free, pro } = billing.limits;
+  if (!showPlans(billing)) {
+    return (
+      <div className="space-y-2 rounded-lg border border-zinc-200 bg-white p-5">
+        <h2 className="text-lg font-semibold">Usage</h2>
+        <p className="text-sm text-zinc-700">
+          WAFGap is free: {free.projects} project per account, with up to {free.analysesPerProjectPerDay} code analyses a day. You&apos;re using{" "}
+          {billing.projects.count} of {billing.projects.limit}.
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="space-y-4 rounded-lg border border-zinc-200 bg-white p-5">
       <h2 className="text-lg font-semibold">Plan: {billing.plan === "pro" ? "Pro" : "Free"}</h2>
@@ -114,7 +127,7 @@ function Billing({ billing, returned }: { billing: BillingSummary; returned: str
           {actions.manage && <ManageBillingForm label={billing.paymentFailed ? "Update payment method" : "Manage billing"} />}
         </div>
       )}
-      {!billing.checkoutAvailable && <p className="text-sm text-zinc-500">Upgrades aren&apos;t available right now.</p>}
+      {!billing.checkoutAvailable && <p className="text-sm text-zinc-500">Upgrades are closed to new subscribers.</p>}
       <p className="text-xs text-zinc-500">
         Pro is sold through Link, Stripe&apos;s merchant of record service, which handles payment, tax and receipts. WAFGap never sees your card. Tax is added at checkout where it applies.
       </p>

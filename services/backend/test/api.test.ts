@@ -273,8 +273,12 @@ test('loadApiConfig: Stripe variables are all or none, need APP_URL, never echo 
   };
   assert.equal(loadApiConfig(env).STRIPE_SECRET_KEY, undefined, 'none: billing off');
   assert.equal(loadApiConfig({ ...env, ...stripe }).STRIPE_PRICE_ID, 'price_1AbcDEF');
+  // DECISIONS #67: keys without a price is valid (Pro closed to new subscribers), so the API starts.
+  const { STRIPE_PRICE_ID, ...closed } = stripe;
+  assert.equal(loadApiConfig({ ...env, ...closed }).STRIPE_PRICE_ID, undefined);
   const bad: Array<[Record<string, string>, string]> = [
     [{ STRIPE_SECRET_KEY: stripe.STRIPE_SECRET_KEY }, 'STRIPE_WEBHOOK_SECRET'],
+    [{ STRIPE_PRICE_ID, APP_URL: stripe.APP_URL }, 'STRIPE_SECRET_KEY'],
     [{ ...stripe, APP_URL: '' }, 'APP_URL'],
     [{ ...stripe, STRIPE_SECRET_KEY: 'pk_test_SECRETVALUE0123456789' }, 'STRIPE_SECRET_KEY'],
     [{ ...stripe, STRIPE_WEBHOOK_SECRET: 'SECRETVALUE0123456789' }, 'STRIPE_WEBHOOK_SECRET'],

@@ -35,8 +35,8 @@ async function Body({ searchParams }: { searchParams: PageProps<"/projects/new">
       <p className="max-w-2xl text-sm text-zinc-700">
         {billing.plan === "pro"
           ? `You've reached the Pro plan's ${billing.projects.limit} projects. Delete one to add another.`
-          : `The Free plan includes ${billing.limits.free.projects} project. `}
-        {billing.plan === "free" && (
+          : `Each account includes ${billing.limits.free.projects} project. Delete it to add another. `}
+        {billing.plan === "free" && billing.checkoutAvailable && (
           <>
             <Link href="/account" className="underline">
               Upgrade to Pro
