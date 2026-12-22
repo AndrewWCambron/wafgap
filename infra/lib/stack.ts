@@ -2,8 +2,11 @@
  * WAFGap on AWS (infra/CLAUDE.md, DECISIONS #13/#14): near-zero idle cost, no VPC, nothing billed
  * by the hour. Least-privilege IAM: exact actions on exact resources.
  */
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CfnOutput, Duration, RemovalPolicy, Stack, Tags, type StackProps } from 'aws-cdk-lib';
+import { CfnOutput, Duration, RemovalPolicy, Size, Stack, Tags, type StackProps } from 'aws-cdk-lib';
 import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as budgets from 'aws-cdk-lib/aws-budgets';
@@ -16,6 +19,7 @@ import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as schedulerTargets from 'aws-cdk-lib/aws-scheduler-targets';
 import * as secrets from 'aws-cdk-lib/aws-secretsmanager';
@@ -24,6 +28,7 @@ import * as sns from 'aws-cdk-lib/aws-sns';
 import * as subs from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import type { Construct } from 'constructs';
+import { buildSync } from 'esbuild';
 import type { DeployConfig } from './config.js';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -34,6 +39,20 @@ export const WORKER_ROLE_NAME = 'wafgap-worker';
 /** The worker's concurrency cap: parallel jobs, DB connections and LLM spend rate (CLAUDE.md). */
 export const WORKER_MAX_CONCURRENCY = 5;
 export const WORKER_TIMEOUT = Duration.minutes(5);
+
+/** Backups live 12 days, then 1 more as a deleted version. S3 rounds each up to midnight UTC: about 14 in all. */
+export const BACKUP_DAYS = 12;
+
+/** The backup image's build folder: the Dockerfile and the bundled handler. */
+function backupImageDir(skipBundling: boolean): string {
+  const dir = mkdtempSync(join(tmpdir(), 'wafgap-backup-image-'));
+  copyFileSync(`${REPO_ROOT}infra/backup/Dockerfile`, join(dir, 'Dockerfile'));
+  const outfile = join(dir, 'index.mjs');
+  if (skipBundling) writeFileSync(outfile, 'export const handler = async () => {}');
+  // The base image provides @aws-sdk, like the zip functions' runtime.
+  else buildSync({ entryPoints: [`${BACKEND}/backup/lambda.ts`], outfile, bundle: true, platform: 'node', format: 'esm', target: 'node24', external: ['@aws-sdk/*'], logLevel: 'error' });
+  return dir;
+}
 
 export interface WafgapStackProps extends StackProps {
   config: DeployConfig;
@@ -208,6 +227,41 @@ export class WafgapStack extends Stack {
       target: new schedulerTargets.SqsSendMessage(queue, { input: scheduler.ScheduleTargetInput.fromObject({ type: 'digest' }) }),
     });
 
+    // --- nightly database backup (DECISIONS #63) ------------------------------------------------
+    const backups = new s3.Bucket(this, 'Backups', {
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+      versioned: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+      lifecycleRules: [
+        { id: 'expire', expiration: Duration.days(BACKUP_DAYS), noncurrentVersionExpiration: Duration.days(1), abortIncompleteMultipartUploadAfter: Duration.days(1) },
+        { id: 'delete-markers', expiredObjectDeleteMarker: true },
+      ],
+    });
+    const imageDir = backupImageDir(props.skipBundling ?? false);
+    const backup = new lambda.DockerImageFunction(this, 'Backup', {
+      description: 'WAFGap: nightly pg_dump to S3',
+      code: lambda.DockerImageCode.fromImageAsset(imageDir),
+      // x86, unlike the others: the image is built on the deploying machine, without emulation.
+      architecture: lambda.Architecture.X86_64,
+      memorySize: 512,
+      ephemeralStorageSize: Size.gibibytes(2),
+      timeout: Duration.minutes(10),
+      logGroup: new logs.LogGroup(this, 'BackupLogs', { retention: logs.RetentionDays.TWO_WEEKS, removalPolicy: RemovalPolicy.DESTROY }),
+      environment: { NODE_ENV: 'production', APP_SECRET_ID: secret.secretArn, BACKUP_BUCKET: backups.bucketName },
+    });
+    rmSync(imageDir, { recursive: true }); // CDK has copied it into cdk.out
+    secret.grantRead(backup);
+    // Add only: it can't read, list or delete backups.
+    backup.addToRolePolicy(new iam.PolicyStatement({ actions: ['s3:PutObject'], resources: [backups.arnForObjects('db/*')] }));
+    new scheduler.Schedule(this, 'BackupNightly', {
+      description: 'WAFGap: nightly database backup',
+      schedule: scheduler.ScheduleExpression.cron({ minute: '37', hour: '4' }),
+      target: new schedulerTargets.LambdaInvoke(backup, {}),
+    });
+
     // --- HTTP API -----------------------------------------------------------------------------
     const domain = config.apiDomain
       ? new apigw.DomainName(this, 'ApiDomain', {
@@ -276,6 +330,31 @@ export class WafgapStack extends Stack {
     });
     dlqAlarm.addAlarmAction(new cwActions.SnsAction(alerts));
 
+    const backupErrors = new cloudwatch.Alarm(this, 'BackupFailed', {
+      alarmDescription: 'WAFGap: a database backup attempt failed (Lambda retries twice). See SETUP, Backups',
+      metric: backup.metricErrors({ period: Duration.minutes(5) }),
+      threshold: 0,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    // Also catches a schedule that never ran: no data counts as no backup. 5 × 6 h, so one normal
+    // day between runs never trips it. In alarm from the first deploy until the first backup.
+    const backupMissing = new cloudwatch.Alarm(this, 'BackupMissing', {
+      alarmDescription: 'WAFGap: no successful database backup for about 30 hours. See SETUP, Backups',
+      metric: new cloudwatch.MathExpression({
+        expression: 'invocations - errors',
+        label: 'Successful backups',
+        period: Duration.hours(6),
+        usingMetrics: { invocations: backup.metricInvocations({ period: Duration.hours(6) }), errors: backup.metricErrors({ period: Duration.hours(6) }) },
+      }),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+      evaluationPeriods: 5,
+      treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+    });
+    for (const alarm of [backupErrors, backupMissing]) alarm.addAlarmAction(new cwActions.SnsAction(alerts));
+
     const notify = (threshold: number, type: 'ACTUAL' | 'FORECASTED') => ({
       notification: { comparisonOperator: 'GREATER_THAN', notificationType: type, threshold, thresholdType: 'PERCENTAGE' },
       subscribers: [{ subscriptionType: 'EMAIL', address: config.alertEmail }],
@@ -294,6 +373,8 @@ export class WafgapStack extends Stack {
     // --- outputs --------------------------------------------------------------------------------
     new CfnOutput(this, 'SecretArn', { value: secret.secretArn, description: 'Set its JSON value in the console (SETUP §7)' });
     new CfnOutput(this, 'QueueUrl', { value: queue.queueUrl });
+    new CfnOutput(this, 'BackupBucket', { value: backups.bucketName });
+    new CfnOutput(this, 'BackupFunction', { value: backup.functionName, description: 'Invoke by hand for a backup now (SETUP, Backups)' });
     if (email) {
       email.identity.dkimRecords.forEach((r, i) => {
         new CfnOutput(this, `EmailDkim${i + 1}`, { value: `${r.name} CNAME ${r.value}`, description: 'Cloudflare DNS: add as CNAME, DNS only (not proxied)' });

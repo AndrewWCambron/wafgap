@@ -13,6 +13,8 @@ WAFGap stores third-party credentials and reads customers' source code, so it is
 | Attack events | `attack_events` | No client IPs. Query strings truncated to 2 KB. Pruned after 30 days. |
 | Database | Supabase | Data API disabled; RLS enabled with no policies, as a second layer. Only the backend connects, with credentials stored in AWS Secrets Manager. |
 
+**Database backups.** Nightly dumps in a private, encrypted, versioned S3 bucket, kept about 14 days (DECISIONS #63). They hold findings and settings, so they are as sensitive as the database, but no raw blocked requests, and credentials stay KMS-encrypted. The backup function can add objects only: it can't read, list, replace or delete backups. The API and worker have no access to the bucket. Residual: the function reads the whole app secret, to get `DATABASE_URL`; and backups live in the same AWS account, so they don't survive losing it.
+
 **Database connection.** The backend reaches a remote database only over TLS, with the certificate checked against Supabase's root CA and the hostname verified (DECISIONS #62). Otherwise it doesn't connect. TLS settings in `DATABASE_URL` can't weaken this.
 
 ## Threats and mitigations

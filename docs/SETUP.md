@@ -167,6 +167,23 @@ The deployed stack and the dashboard on `app.wafgap.com` need their own GitHub A
 - A DLQ alarm email: read the worker logs for the failing job, fix it, then redrive the DLQ (SQS console → the DLQ → **Start DLQ redrive**)
 - The Lambda concurrency limit of a new account is 10: raise it in Service Quotas (Lambda → Concurrent executions, ask for 1000) before real traffic
 
+**Backups.** A nightly Lambda (04:37 UTC) dumps the database to the private `BackupBucket` (stack output), kept about 14 days (DECISIONS #63). Raw blocked requests are left out. At most a day of changes is lost.
+- [ ] `cdk deploy` now also builds a container image: **Docker must be running**
+- [ ] Right after the first deploy, make one backup by hand: Lambda → the `BackupFunction` output → **Test** with `{}`. It returns the key and size. Until the first backup succeeds, the `BackupMissing` alarm is on (expect one email)
+- Alarm emails: `BackupFailed` (an attempt failed; Lambda retries twice) and `BackupMissing` (no success for about 30 hours). Read the function's logs. After a Supabase major version upgrade, raise `postgresql17` in `infra/backup/Dockerfile` and the image in `restore-backup.ts`
+- **Test a restore every few months**, into the local stack or a scratch project.
+
+**Restoring.**
+1. If the damage could still be spreading, disable the worker's SQS trigger (Lambda → worker → Configuration → Triggers)
+2. S3 → `BackupBucket` → `db/<year>/<month>/<day>/` → download the newest good `.dump` to a private folder. It holds customer data: delete it when you're done
+3. Create a **new** Supabase project (§2, same region and Postgres version). Don't push migrations: the backup has the schema and the migration history
+4. `RESTORE_DATABASE_URL='<session pooler URL, port 5432>' pnpm --filter @wafgap/backend backup:restore -- --file <path.dump>`. It needs Docker, refuses a database that already has tables, and restores everything or nothing. Start the command with a space to keep the password out of the shell history
+5. **Delete accounts that were deleted after the backup:** every `users.clerk_user_id` that no longer exists in Clerk (`delete from users where clerk_user_id in (…)`; the rest cascades). The privacy policy promises this
+6. Compare Pro users with Stripe: changes after the backup are missing until that customer's next webhook. Resend the missed events (Stripe → Developers → Events)
+7. Point `DATABASE_URL` (transaction pooler) in the AWS secret at the new project, restart the Lambdas, turn the trigger back on, and check the dashboard and a poll. Turn on **Enforce SSL**
+
+Cloudflare tokens and Slack URLs in a backup stay encrypted, and decrypt only with the stack's KMS key: never delete that key.
+
 ## 8b. Weekly digest email (Amazon SES) **[M7]**
 Without these the email digest stays off; the worker logs `email digest off: not configured` with the missing names.
 - [ ] Add `"emailDomain": "wafgap.com"` to `infra/deploy.config.json`, then `cdk diff` and `cdk deploy`. The stack adds an SES domain identity (Easy DKIM, MAIL FROM `mail.wafgap.com`), a configuration set that suppresses bounced and complained addresses, and `ses:SendEmail` for the worker on those two only. No fixed cost: SES bills per email

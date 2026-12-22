@@ -78,6 +78,7 @@ Launch tasks:
 - [x] Keyless LLM access: Anthropic Workload Identity Federation from the worker's AWS role, then delete the `wafgap-prod-worker` API key (DECISIONS #50; verified in production 2026-12-17, key deleted)
 - [x] Encrypt Slack webhook URLs at rest (KMS, bound to `{ purpose: 'slack-webhook', projectId }`; existing plaintext URLs dropped, owners re-enter them; DECISIONS #53)
 - [x] Terms of service (`TERMS.md`, also served at `/terms`; linked from the footer and under sign-up/sign-in) and privacy-policy additions: operator, international users, rights, children, visitor data (DECISIONS #54)
+- [x] Nightly database backups to S3, with alarms and a tested restore (DECISIONS #63, SETUP §8 Backups)
 
 ## M8 — Next.js route discovery
 Goal: a Next.js app's route handlers become findings and get verdicts, like Express routes (DECISIONS #55).

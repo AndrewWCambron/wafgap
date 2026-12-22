@@ -66,6 +66,7 @@ async function Account({ searchParams }: { searchParams: PageProps<"/account">["
               .
             </li>
             <li>Issues WAFGap opened stay in your repositories. Close or delete them on GitHub if you like.</li>
+            <li>Database backups that still hold your data expire within about 14 days.</li>
             <li>Server logs, which never contain tokens or code, expire within 14 days.</li>
             <li>A Pro subscription is canceled immediately, with no refund for the rest of the period. Stripe keeps its payment records as the law requires.</li>
           </ul>
