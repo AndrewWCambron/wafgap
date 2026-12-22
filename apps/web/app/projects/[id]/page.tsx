@@ -6,10 +6,12 @@ import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api-errors";
 import { requireUser } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
+import { scanInProgress } from "@/lib/first-run";
 import { isUuid } from "@/lib/forms";
 import { ErrorNote, Loading } from "../../components";
 import { DeleteProject, ScanNow, Settings } from "./controls";
 import { CoverageNotice } from "./coverage";
+import { AutoRefresh } from "./auto-refresh";
 import { UsageCard } from "./usage";
 
 export default function ProjectPage(props: PageProps<"/projects/[id]">) {
@@ -43,6 +45,8 @@ async function Body({ params, searchParams }: { params: PageProps<"/projects/[id
     if (err instanceof ApiError && err.status === 404) notFound();
     return <ErrorNote error={err} />;
   }
+
+  const scanning = !cursor && scanInProgress(scans.items[0], new Date());
 
   return (
     <div className="space-y-10">
@@ -86,8 +90,14 @@ async function Body({ params, searchParams }: { params: PageProps<"/projects/[id
           <h2 className="text-lg font-semibold">Scans</h2>
           <ScanNow projectId={project.id} />
         </div>
+        {scanning && (
+          <p role="status" className="text-sm text-zinc-600">
+            Reading your blocked requests from Cloudflare. This page updates by itself.
+            <AutoRefresh />
+          </p>
+        )}
         {scans.items.length === 0 ? (
-          <p className="text-sm text-zinc-500">No scans yet.</p>
+          <p className="text-sm text-zinc-500">No scans yet. WAFGap checks for new blocked requests about every 15 minutes, or press Scan now.</p>
         ) : (
           <table className="w-full border-collapse bg-white text-sm">
             <thead>

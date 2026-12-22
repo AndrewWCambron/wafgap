@@ -76,6 +76,13 @@ export function projectWriteRoutes(
   const clock = deps.now ?? Date.now;
   const checkLimit = perUserLimiter(CLOUDFLARE_CHECKS_PER_MINUTE, 60_000, deps.now);
 
+  /** Ids only, never a token. If enqueueing fails, the queued row goes stale and stops blocking. */
+  async function queueScan(projectId: string) {
+    const scan = await requestManualScan(db, projectId);
+    await writes.queue.enqueue({ type: 'poll_project', projectId, scanId: scan.id });
+    return scan;
+  }
+
   /** Same checks and messages as POST /projects; stores nothing. */
   app.post('/cloudflare/check', async (req) => {
     const body = parse(CloudflareCheckBodySchema, req.body);
@@ -122,6 +129,13 @@ export function projectWriteRoutes(
       credential,
     }, new Date(clock()));
     req.log.info({ projectId: project.id }, 'project created');
+    // The first scan starts now instead of at the next tick. Best effort: the project is already
+    // saved, and the tick polls it anyway, so a failure here must not turn into an error (and a retry → 409).
+    try {
+      await queueScan(project.id);
+    } catch (err) {
+      req.log.warn({ projectId: project.id, errName: err instanceof Error ? err.name : 'unknown' }, 'first scan not queued');
+    }
     return reply.code(201).send(projectDto(project));
   });
 
@@ -131,9 +145,7 @@ export function projectWriteRoutes(
     if ((await pausedProjectIds(db, req.auth!.userId, new Date(clock()))).includes(project.id)) {
       throw new ConflictError('This project is paused: your plan covers fewer projects. Upgrade to Pro or delete another project.');
     }
-    const scan = await requestManualScan(db, project.id);
-    // Ids only, never a token. If enqueueing fails, the queued row goes stale and stops blocking.
-    await writes.queue.enqueue({ type: 'poll_project', projectId: project.id, scanId: scan.id });
+    const scan = await queueScan(project.id);
     return reply.code(202).send(ScanSchema.parse(scanDto(scan)));
   });
 }

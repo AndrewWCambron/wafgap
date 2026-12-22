@@ -29,7 +29,7 @@ async function Installations() {
     <div className="space-y-6">
       <p className="max-w-2xl text-sm text-zinc-600">
         Install the WAFGap GitHub App on the repositories you want analyzed. After installing, GitHub asks you to sign in
-        once so we can confirm the installation is yours. Only installations on your own account can be linked for now.
+        once so we can confirm the installation is yours. For an organization, you need to be one of its owners.
       </p>
       <div className="flex gap-3">
         <a href={installUrl(env().GITHUB_APP_SLUG)} className="rounded bg-zinc-900 px-4 py-2 text-sm text-white hover:bg-zinc-700">
