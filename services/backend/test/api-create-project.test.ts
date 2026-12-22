@@ -58,7 +58,7 @@ function fakeCf(token: string, seen: string[]): CloudflareClient {
   } as unknown as CloudflareClient;
 }
 
-function setup() {
+function setup(opts: { enqueueFails?: boolean } = {}) {
   const logs: string[] = [];
   const jobs: Job[] = [];
   const cfTokens: string[] = [];
@@ -68,7 +68,10 @@ function setup() {
       client: createGitHubClient({ appId: 'Iv23liTEST', privateKey: PEM, fetch: ghFetch, retry }),
       oauth: createGitHubOAuth({ clientId: 'Iv23liTEST', clientSecret: 'x'.repeat(30), redirectUrl: 'http://localhost:3000/cb', stateSecret: 's'.repeat(40), fetch: ghFetch }),
     },
-    writes: { cipher, createCfClient: (t) => fakeCf(t, cfTokens), queue: { enqueue: async (j) => void jobs.push(j) } },
+    writes: { cipher, createCfClient: (t) => fakeCf(t, cfTokens), queue: { enqueue: async (j) => {
+      if (opts.enqueueFails) throw new Error('sqs down');
+      jobs.push(j);
+    } } },
     logger: loggerOptions('info', { write: (m: string) => void logs.push(m) }),
   });
   return { app, logs, jobs, cfTokens };
@@ -112,12 +115,35 @@ test('POST /projects: checks, encrypts the token bound to the project, never ret
   assert.ok(!res.body.includes('credential') && !res.body.includes('apiToken'));
 });
 
+test('POST /projects: queues the first scan (ids only) in the new project', async () => {
+  const alice = await userWithInstallation();
+  const { app, jobs } = setup();
+  const p = ProjectSchema.parse((await create(app, alice, body(alice.installationId))).json());
+  const scans = await db.selectFrom('scans').select(['id', 'status', 'trigger']).where('project_id', '=', p.id).execute();
+  assert.deepEqual(scans.map((s) => [s.status, s.trigger]), [['queued', 'manual']]);
+  assert.deepEqual(jobs, [{ type: 'poll_project', projectId: p.id, scanId: scans[0]!.id }]);
+
+  // A duplicate is refused and queues nothing more.
+  assert.equal((await create(app, alice, body(alice.installationId))).statusCode, 409);
+  assert.equal(jobs.length, 1);
+});
+
+test('POST /projects: still 201 when the first scan cannot be queued (the tick polls it later)', async () => {
+  const alice = await userWithInstallation();
+  const { app, jobs, logs } = setup({ enqueueFails: true });
+  const res = await create(app, alice, body(alice.installationId));
+  assert.equal(res.statusCode, 201, res.body);
+  assert.equal(jobs.length, 0);
+  assert.equal(await projectCount(alice.userId), 1);
+  assert.match(logs.join('\n'), /first scan not queued/);
+});
+
 test('POST /projects: each failed check is its own 4xx and writes nothing', async () => {
   const alice = await userWithInstallation();
   const bob = await userWithInstallation();
   const susp = randomInt(1_000_000, 2 ** 47);
   await db.insertInto('github_installations').values({ user_id: alice.userId, installation_id: susp, account_login: 'acme', account_type: 'User', suspended_at: new Date() }).execute();
-  const { app, logs } = setup();
+  const { app, logs, jobs } = setup();
 
   const cases: Array<[SeededUser, unknown, number, RegExp]> = [
     [bob, body(alice.installationId), 404, /Not found/], // SECURITY: Alice's installation
@@ -149,6 +175,7 @@ test('POST /projects: each failed check is its own 4xx and writes nothing', asyn
   }
   assert.equal(await projectCount(alice.userId), 0);
   assert.equal(await projectCount(bob.userId), 0);
+  assert.equal(jobs.length, 0, 'no scan without a project');
   assert.ok(!logs.join('\n').includes(CF_TOKEN));
 });
 

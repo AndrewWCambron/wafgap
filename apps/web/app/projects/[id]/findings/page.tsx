@@ -1,4 +1,4 @@
-import { DependencyFindingPageSchema, FindingPageSchema, FindingStatusSchema, ProjectSchema, VerdictValueSchema } from "@wafgap/shared";
+import { DependencyFindingPageSchema, FindingPageSchema, FindingStatusSchema, ProjectCoverageSchema, ProjectSchema, ScanPageSchema, VerdictValueSchema } from "@wafgap/shared";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -6,10 +6,13 @@ import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api-errors";
 import { requireUser } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
+import { firstRunNotice } from "@/lib/first-run";
 import { isUuid } from "@/lib/forms";
 import { exposureBadge, findingBadge, STATUS_LABELS, verdictBadge } from "@/lib/verdicts";
 import { Pill, Untrusted } from "../../../badges";
 import { ErrorNote, Loading } from "../../../components";
+import { ExampleFinding } from "../../../landing/sections";
+import { AutoRefresh } from "../auto-refresh";
 import { inputClass, secondaryButton } from "../../../form-ui";
 
 type Props = PageProps<"/projects/[id]/findings">;
@@ -46,6 +49,8 @@ async function Body({ params, searchParams }: { params: Props["params"]; searchP
     if (err instanceof ApiError && err.status === 404) notFound();
     return <ErrorNote error={err} />;
   }
+
+  const filtered = Boolean(verdict || status);
 
   return (
     <div className="space-y-10">
@@ -84,7 +89,13 @@ async function Body({ params, searchParams }: { params: Props["params"]; searchP
         </form>
 
         {findings.items.length === 0 ? (
-          <p className="text-sm text-zinc-500">No findings{verdict || status ? " match these filters" : " yet"}.</p>
+          filtered || cursor ? (
+            <p className="text-sm text-zinc-500">No findings{filtered ? " match these filters" : " on this page"}.</p>
+          ) : (
+            <Suspense fallback={<Loading />}>
+              <NoFindings projectId={id} />
+            </Suspense>
+          )
         ) : (
           <table className="w-full border-collapse bg-white text-sm">
             <thead>
@@ -177,6 +188,34 @@ async function Body({ params, searchParams }: { params: Props["params"]; searchP
           </table>
         )}
       </section>
+    </div>
+  );
+}
+
+/** Says why the list is empty (still scanning, nothing blocked, only scanner noise) and shows what a finding looks like. */
+async function NoFindings({ projectId }: { projectId: string }) {
+  await requireUser();
+  // Both optional: without them the notice falls back to a plain "No findings yet".
+  const [scans, coverage] = await Promise.all([
+    api.get(`/projects/${projectId}/scans?limit=1`, ScanPageSchema).catch(() => null),
+    api.get(`/projects/${projectId}/coverage`, ProjectCoverageSchema).catch(() => null),
+  ]);
+  const notice = firstRunNotice({ latestScan: scans?.items[0], coverage, now: new Date() });
+  return (
+    <div className="space-y-6">
+      <div role="status" className="max-w-3xl space-y-2 rounded border border-zinc-200 bg-white p-4 text-sm text-zinc-700">
+        <p className="font-medium text-zinc-900">{notice.title}</p>
+        <p>{notice.body}</p>
+        <p className="flex gap-4">
+          <Link href={`/projects/${projectId}`} className="underline">Project and scans</Link>
+          <Link href={`/projects/${projectId}/events`} className="underline">Blocked requests</Link>
+        </p>
+        {notice.scanning && <AutoRefresh />}
+      </div>
+      <div className="max-w-xl space-y-2">
+        <h3 className="text-sm font-medium text-zinc-500">Example: what a finding looks like (not from your project)</h3>
+        <ExampleFinding />
+      </div>
     </div>
   );
 }

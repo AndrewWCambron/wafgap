@@ -11,7 +11,10 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
+  // Makes the og:image URL (app/opengraph-image.tsx) absolute in link previews.
+  metadataBase: new URL("https://app.wafgap.com"),
   title: "WAFGap",
+  twitter: { card: "summary_large_image" },
   description: "Find the endpoints that are only safe because your WAF blocks attacks.",
 };
 
