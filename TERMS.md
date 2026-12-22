@@ -1,6 +1,6 @@
 # Terms of service
 
-Last updated: 2026-12-21
+Last updated: 2026-12-22
 
 These terms are an agreement between you and Andrew Cambron, an individual in the United States who runs WAFGap ("WAFGap", "we", "us"). They cover the hosted service at app.wafgap.com and api.wafgap.com (the "Service"). By creating an account or using the Service, you agree to them. If you use the Service for a company or other organization, you agree for it too, and confirm you're allowed to. If you don't agree, don't use the Service.
 
@@ -24,7 +24,7 @@ The Service has a free plan and a paid plan ("Pro"), described below. We may cha
 
 ## Your account
 
-- You must be at least 16 years old and able to enter into a binding agreement.
+- You must be at least 18 years old and able to enter into a binding agreement.
 - Keep your sign-in details secure. You're responsible for what happens under your account.
 - One person per account. Don't share it or create accounts to get around limits.
 
