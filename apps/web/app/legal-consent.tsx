@@ -4,7 +4,7 @@ import Link from "next/link";
 export function LegalConsent() {
   return (
     <p className="max-w-sm text-center text-xs text-zinc-500">
-      By continuing, you agree to the{" "}
+      By continuing, you confirm you&apos;re at least 18, agree to the{" "}
       <Link href="/terms" className="underline hover:text-zinc-900">
         Terms of service
       </Link>{" "}
