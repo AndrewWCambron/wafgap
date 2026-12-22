@@ -8,7 +8,7 @@ import { requireUser } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
 import { isUuid } from "@/lib/forms";
 import { blobUrl, issueUrl } from "@/lib/github";
-import { findingBadge, notAnalyzedReason } from "@/lib/verdicts";
+import { CODE_TRUNCATED, findingBadge, notAnalyzedReason } from "@/lib/verdicts";
 import { Pill, Untrusted } from "../../../../badges";
 import { ErrorNote, Loading } from "../../../../components";
 import { AnalysisText, InjectionWarning } from "../../../../finding-parts";
@@ -74,6 +74,11 @@ async function Body({ params }: { params: Props["params"] }) {
           <p className="text-sm text-zinc-600">{reason}</p>
         ) : (
           <>
+            {finding.analysisNote === CODE_TRUNCATED && (
+              <p role="status" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                This route&apos;s code was too long to analyze in full, so the verdict covers only part of it. Check the rest yourself.
+              </p>
+            )}
             <AnalysisText reasoning={finding.reasoning} suggestedFix={finding.suggestedFix} />
             <p className="text-xs text-zinc-500">
               {finding.model} · prompt {finding.promptVersion} · commit {finding.analyzedCommitSha?.slice(0, 7) ?? "?"} · {formatDate(finding.analyzedAt)}

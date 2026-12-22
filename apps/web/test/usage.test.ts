@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findingBadge, isAnalyzed, notAnalyzedReason, timeUntil, usageNotes } from "../lib/verdicts";
+import { CODE_TRUNCATED, findingBadge, isAnalyzed, notAnalyzedReason, timeUntil, usageNotes } from "../lib/verdicts";
 
 const NOW = new Date("2031-03-04T19:00:00Z");
 const RESET = "2031-03-05T00:00:00.000Z";
@@ -38,6 +38,9 @@ test("an over-limit finding is not shown as an 'Unclear' verdict", () => {
   assert.equal(findingBadge({ verdict: "likely_exposed", analysisNote: null }).label, "Likely exposed");
   assert.equal(findingBadge({ verdict: null, analysisNote: null }).label, "Not analyzed yet");
   assert.equal(findingBadge({ verdict: null, analysisNote: "route_not_in_repo" }).label, "No route in repo");
+  const cut = { verdict: "likely_exposed" as const, analysisNote: CODE_TRUNCATED };
+  assert.equal(findingBadge(cut).label, "Likely exposed", "cut code still has a verdict");
+  assert.equal(notAnalyzedReason(cut, full, NOW), null);
   assert.equal(findingBadge({ verdict: null, analysisNote: "something_new" }).label, "Not analyzed");
 });
 

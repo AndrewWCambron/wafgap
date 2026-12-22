@@ -35,6 +35,7 @@ Attackers control the paths, query strings and user agents we send to the LLM. A
 ### T2 — Cost exhaustion
 An attacker floods a customer's zone to inflate our LLM spend.
 - LLM calls happen per finding, not per event.
+- One prompt holds at most 4 files, 400 lines per file and 120,000 characters of code (`MAX_CODE_CHARS`), so a repo with huge lines can't make one analysis expensive (DECISIONS #68).
 - Re-analysis happens only when the fingerprint (SHA-256 of the paths and contents) of the files sent changes: the handler and its local imports (DECISIONS #40).
 - Each project has a daily cap (`MAX_ANALYSES_PER_PROJECT_PER_DAY`, default 20; `MAX_ANALYSES_PER_PROJECT_PER_DAY_PRO`, default 100, on the Pro plan), plus a global daily cap (`MAX_ANALYSES_GLOBAL_PER_DAY`, default 100) that holds whatever anyone pays.
 - Deleting doesn't reset anything. The counts live in `analysis_usage`, which has no foreign keys, so they outlive the project and the account (DECISIONS #66). Besides the project and global caps, each user has a daily limit (their plan's projects × the project cap), and on Free each Cloudflare zone does too, whatever the account.

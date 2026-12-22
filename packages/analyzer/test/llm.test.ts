@@ -167,6 +167,7 @@ test('analyze only accepts a BuiltPrompt (type-level)', () => {
 test('PROMPT_VERSION is bumped whenever SYSTEM_PROMPT changes', () => {
   // Changed SYSTEM_PROMPT? Bump PROMPT_VERSION (packages/shared/src/verdict.ts), then update both values here.
   // 2026-12-18.1: framework-specific input sources (express / nextjs), M8.
-  assert.equal(PROMPT_VERSION, '2026-12-18.1');
+  // 2026-12-22.1: MAX_CODE_CHARS, and cut files are marked (SYSTEM_PROMPT unchanged).
+  assert.equal(PROMPT_VERSION, '2026-12-22.1');
   assert.equal(createHash('sha256').update(SYSTEM_PROMPT).digest('hex'), 'f99de4d9d0d919101e0ad24829eecbf0551d769c711bf056a26557f1c931f80a');
 });
