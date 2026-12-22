@@ -143,7 +143,7 @@ export function projectWriteRoutes(
     const project = await requireProject(db, req.auth!.userId, parse(z.object({ id: z.string().max(100) }), req.params).id);
     // DECISIONS #58: projects beyond the plan's allowance are paused.
     if ((await pausedProjectIds(db, req.auth!.userId, new Date(clock()))).includes(project.id)) {
-      throw new ConflictError('This project is paused: your plan covers fewer projects. Upgrade to Pro or delete another project.');
+      throw new ConflictError('This project is paused: your plan covers fewer projects. Delete another project to resume it.');
     }
     const scan = await queueScan(project.id);
     return reply.code(202).send(ScanSchema.parse(scanDto(scan)));

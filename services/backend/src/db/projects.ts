@@ -172,7 +172,7 @@ export function assertUnderProjectLimit(count: number, plan: Plan): void {
   if (count < MAX_PROJECTS[plan]) return;
   throw new ConflictError(
     plan === 'free'
-      ? `The Free plan includes ${MAX_PROJECTS.free} project. Upgrade to Pro for up to ${MAX_PROJECTS.pro}.`
+      ? `The Free plan includes ${MAX_PROJECTS.free} project. Delete it to add another.`
       : `Project limit reached (${MAX_PROJECTS.pro}).`,
   );
 }

@@ -53,12 +53,13 @@ export const DeployConfigSchema = z.strictObject({
   maxAnalysesPerProjectPerDayPro: z.number().int().nonnegative().default(100),
   /**
    * M9 billing: the Pro plan's recurring Stripe Price (price_…, not secret). With it, the API also
-   * needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET in the secret. Omit to leave billing off.
+   * needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET in the secret. Omit to close Pro to new
+   * subscribers; the keys can stay, so existing ones can still be managed (DECISIONS #67).
    */
   stripePriceId: z.string().regex(/^price_[A-Za-z0-9]{6,}$/).optional(),
-  maxAnalysesGlobalPerDay: z.number().int().nonnegative().default(500),
-  /** DECISIONS #66: all Free users together; the rest of the global cap is kept for Pro. */
-  maxAnalysesFreePerDay: z.number().int().nonnegative().default(350),
+  maxAnalysesGlobalPerDay: z.number().int().nonnegative().default(100),
+  /** DECISIONS #66: all Free users together. Set it below the global cap to keep the rest for Pro. */
+  maxAnalysesFreePerDay: z.number().int().nonnegative().default(100),
 });
 export type DeployConfig = z.infer<typeof DeployConfigSchema>;
 

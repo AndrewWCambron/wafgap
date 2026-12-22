@@ -179,7 +179,7 @@ const FAQ = [
   { q: "Can it see my traffic?", a: "Only what Cloudflare's firewall events include for blocked requests: path, query string, method, user agent, rule and attack type. Not bodies, not client IPs, not allowed traffic." },
   { q: "What does likely exposed mean?", a: "The code behind the route doesn't appear to defend against that attack, so it would reach vulnerable code if the WAF missed it. It's a judgement from reading the code, not a test against your app, so it can be wrong. Mark it as a false positive and it's closed." },
   { q: "Which frameworks does it support?", a: "Express and Next.js apps today (Next.js route handlers in app/ and API routes in pages/api), with the code in a GitHub repo and the site behind Cloudflare. FastAPI and Django are planned." },
-  { q: "What does it cost?", a: "Free covers one project. Pro covers up to ten projects and five times as many code analyses per project per day, $19 a month plus any tax, sold through Link (Stripe's merchant of record service), which handles payment, tax and receipts. Cancel anytime from your account and Pro stays on until the end of the period you paid for." },
+  { q: "What does it cost?", a: "Nothing. WAFGap is a free, open-source project. Each account gets one project and a daily limit on code analyses, and there's a daily limit for everyone together, so analysis can pause until 00:00 UTC on busy days. You can also run your own copy." },
   { q: "What is sent to the LLM?", a: "For each finding: the handler's file and the local files it imports (at most four), plus the attack type and sanitized request metadata. Never your Cloudflare token." },
 ];
 

@@ -53,12 +53,12 @@ export function buildApiDeps(env: Record<string, string | undefined>): AppDeps {
 /** M9: Stripe billing, or off (logged once at init; everyone is on Free and can't upgrade). */
 function billingDeps(c: ReturnType<typeof loadApiConfig>): AppDeps['billing'] {
   const { STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_ID, APP_URL } = c;
-  if (!STRIPE_SECRET_KEY || !STRIPE_WEBHOOK_SECRET || !STRIPE_PRICE_ID || !APP_URL) {
+  if (!STRIPE_SECRET_KEY || !STRIPE_WEBHOOK_SECRET || !APP_URL) {
     jsonLog('billing off: Stripe not configured', {});
     return undefined;
   }
-  jsonLog('billing on', { mode: STRIPE_SECRET_KEY.includes('_live_') ? 'live' : 'test' });
-  return { client: createStripeBilling({ secretKey: STRIPE_SECRET_KEY, priceId: STRIPE_PRICE_ID, appUrl: APP_URL }), webhookSecret: STRIPE_WEBHOOK_SECRET };
+  jsonLog('billing on', { mode: STRIPE_SECRET_KEY.includes('_live_') ? 'live' : 'test', checkoutOpen: STRIPE_PRICE_ID !== undefined });
+  return { client: createStripeBilling({ secretKey: STRIPE_SECRET_KEY, priceId: STRIPE_PRICE_ID, appUrl: APP_URL }), webhookSecret: STRIPE_WEBHOOK_SECRET, checkoutOpen: STRIPE_PRICE_ID !== undefined };
 }
 
 export function buildWorkerDeps(env: Record<string, string | undefined>): WorkerDeps {

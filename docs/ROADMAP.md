@@ -102,7 +102,7 @@ Goal: Free covers one project; Pro (Stripe subscription) covers ten, with a high
 - [x] Terms (fees, renewal, cancellation, failed payments, downgrade) and privacy policy (Stripe)
 - [x] Verify end to end in a Stripe sandbox with `stripe listen` forwarding: checkout, duplicate redelivery, portal cancellation (`cancel_at`), subscription ended, failed renewal on a test clock (past_due, 7-day grace)
 - [x] Sandbox: WAFGap Pro product (`txcd_10103001`) + $9/month test price (tax exclusive), Managed Payments on, Portal saved; live price $19/month (DECISIONS #60)
-- [ ] Production: account activation, Managed Payments, product + price, Portal and dunning settings, webhook endpoint, restricted key (SETUP §8e)
+- [ ] On hold, Pro is closed (DECISIONS #67). Production: account activation, Managed Payments, product + price, Portal and dunning settings, webhook endpoint, restricted key (SETUP §8e)
 
 ## Later (v2+)
 - Dynamic replay against a user-provided staging URL (needs SSRF protections first, see THREAT_MODEL T7)

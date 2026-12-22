@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BillingCheckoutResponseSchema, BillingPortalResponseSchema, BillingSummarySchema, type BillingSummary } from "@wafgap/shared";
-import { billingActions, billingStatusLine } from "../lib/billing";
+import { billingActions, billingStatusLine, showPlans } from "../lib/billing";
 
 const base: BillingSummary = BillingSummarySchema.parse({
   plan: "free",
@@ -29,12 +29,20 @@ test("status line: free, renewing, canceling, grace, lapsed", () => {
   assert.match(billingStatusLine(b({ status: "canceled" })).text, /has ended/);
 });
 
-test("buttons: upgrade only without a subscription; manage once a customer exists; none when billing is off", () => {
+test("buttons: upgrade only without a subscription; manage once a customer exists, even while Pro is closed", () => {
   assert.deepEqual(billingActions(base), { upgrade: true, manage: false });
   assert.deepEqual(billingActions(b({ plan: "pro", hasCustomer: true })), { upgrade: false, manage: true });
   assert.deepEqual(billingActions(b({ paymentFailed: true, hasCustomer: true })), { upgrade: false, manage: true }, "fix the card, don't subscribe twice");
   assert.deepEqual(billingActions(b({ status: "canceled", hasCustomer: true })), { upgrade: true, manage: true });
-  assert.deepEqual(billingActions(b({ checkoutAvailable: false, hasCustomer: true })), { upgrade: false, manage: false });
+  assert.deepEqual(billingActions(b({ checkoutAvailable: false, hasCustomer: true })), { upgrade: false, manage: true });
+  assert.deepEqual(billingActions(b({ checkoutAvailable: false })), { upgrade: false, manage: false });
+});
+
+test("plans are hidden while Pro is closed, except from people who already have a Stripe record", () => {
+  assert.equal(showPlans(base), true);
+  assert.equal(showPlans(b({ checkoutAvailable: false })), false);
+  assert.equal(showPlans(b({ checkoutAvailable: false, hasCustomer: true })), true);
+  assert.equal(showPlans(b({ checkoutAvailable: false, plan: "pro" })), true);
 });
 
 test("SECURITY: redirect URLs must be Stripe-hosted https pages", () => {

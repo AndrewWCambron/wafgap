@@ -214,6 +214,8 @@ Users don't move between Clerk instances: switching means everyone signs up agai
 - [ ] Check: sign up at `https://app.wafgap.com` (no "Development mode" label; GitHub asks to authorize **WAFGap**), the API logs show 200s, then relink GitHub and recreate projects with new Cloudflare tokens (old ones went with the deleted accounts: delete them in Cloudflare)
 
 ## 8e. Billing (Stripe) **[M9]**
+**Pro is closed (DECISIONS #67):** `stripePriceId` is left out of `infra/deploy.config.json`. To reopen it, set the price, bring back the paid-plan sections of TERMS.md and PRIVACY.md, and set `maxAnalysesFreePerDay` below `maxAnalysesGlobalPerDay`.
+
 Without these, billing is off: everyone is on Free (1 project) and the Upgrade button is hidden. The API logs `billing off: Stripe not configured`.
 
 Local (sandbox):

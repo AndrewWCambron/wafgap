@@ -48,12 +48,18 @@ async function ProjectList() {
     <div className="space-y-4">
       {paused.size > 0 && (
         <p role="status" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          Your {billing.plan === "pro" ? "Pro" : "Free"} plan covers {billing.projects.limit} project{billing.projects.limit === 1 ? "" : "s"}, so{" "}
+          Your account covers {billing.projects.limit} project{billing.projects.limit === 1 ? "" : "s"}, so{" "}
           {paused.size} {paused.size === 1 ? "is" : "are"} paused: not polled or scanned. Their data stays.{" "}
-          <Link href="/account" className="underline">
-            Upgrade to Pro
-          </Link>{" "}
-          or delete a project to resume.
+          {billing.checkoutAvailable ? (
+            <>
+              <Link href="/account" className="underline">
+                Upgrade to Pro
+              </Link>{" "}
+              or delete a project to resume.
+            </>
+          ) : (
+            "Delete a project to resume."
+          )}
         </p>
       )}
       <table className="w-full border-collapse bg-white text-sm">

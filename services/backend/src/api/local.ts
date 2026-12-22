@@ -96,8 +96,8 @@ const app = buildApp({
   github,
   writes,
   billing:
-    c.STRIPE_SECRET_KEY && c.STRIPE_WEBHOOK_SECRET && c.STRIPE_PRICE_ID && c.APP_URL
-      ? { client: createStripeBilling({ secretKey: c.STRIPE_SECRET_KEY, priceId: c.STRIPE_PRICE_ID, appUrl: c.APP_URL }), webhookSecret: c.STRIPE_WEBHOOK_SECRET }
+    c.STRIPE_SECRET_KEY && c.STRIPE_WEBHOOK_SECRET && c.APP_URL
+      ? { client: createStripeBilling({ secretKey: c.STRIPE_SECRET_KEY, priceId: c.STRIPE_PRICE_ID, appUrl: c.APP_URL }), webhookSecret: c.STRIPE_WEBHOOK_SECRET, checkoutOpen: c.STRIPE_PRICE_ID !== undefined }
       : undefined,
 });
 if (!c.STRIPE_SECRET_KEY) console.warn('Stripe variables are not set: checkout, portal and POST /stripe/webhook are disabled (everyone is on Free).');

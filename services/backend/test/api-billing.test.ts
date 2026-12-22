@@ -61,9 +61,9 @@ function fakeStripe() {
   return { client, subs, calls, fail };
 }
 
-function setup(opts: { now?: () => Date } = {}) {
+function setup(opts: { now?: () => Date; checkoutOpen?: boolean } = {}) {
   const stripe = fakeStripe();
-  const app = testApp(db, { billing: { client: stripe.client, webhookSecret: SECRET }, ...(opts.now ? { now: opts.now } : {}) });
+  const app = testApp(db, { billing: { client: stripe.client, webhookSecret: SECRET, checkoutOpen: opts.checkoutOpen ?? true }, ...(opts.now ? { now: opts.now } : {}) });
   apps.push(app);
   return { app, ...stripe };
 }
@@ -100,6 +100,21 @@ const billingRow = (userId: string) =>
 const eventRows = (id: string) => db.selectFrom('stripe_events').select('id').where('id', '=', id).execute();
 const summary = async (app: ReturnType<typeof testApp>, u: SeededUser) => BillingSummarySchema.parse((await app.inject({ method: 'GET', url: '/billing', headers: u.headers })).json());
 const eventId = (payload: string) => (JSON.parse(payload) as { id: string }).id;
+
+test('Pro closed to new subscribers: no checkout, but portal, webhook and account deletion still work', async () => {
+  const { app, subs, calls } = setup({ checkoutOpen: false });
+  const u = await customerUser();
+  assert.equal((await summary(app, u)).checkoutAvailable, false);
+  assert.equal((await app.inject({ method: 'POST', url: '/billing/checkout', headers: u.headers })).statusCode, 404);
+  assert.equal(calls.checkout.length + calls.createCustomer, 0);
+
+  assert.equal((await app.inject({ method: 'POST', url: '/billing/portal', headers: u.headers })).statusCode, 200);
+  subs.set(u.customerId, [period('active')]);
+  assert.equal((await deliver(app, stripeEvent('customer.subscription.updated', { object: 'subscription', id: 'sub_x', customer: u.customerId }))).statusCode, 200);
+  assert.equal((await summary(app, u)).plan, 'pro', 'an existing subscriber keeps what they paid for');
+  assert.ok((await app.inject({ method: 'DELETE', url: '/me', headers: u.headers })).statusCode < 300);
+  assert.deepEqual(calls.deleted, [u.customerId]);
+});
 
 // --- webhook security ----------------------------------------------------------------------------
 
@@ -315,7 +330,7 @@ test('an unknown customer is acknowledged and recorded; no user changes', async 
 test('RETRY: a Stripe failure is a 502 with no detail, nothing recorded; the redelivery syncs', async () => {
   const logs: string[] = [];
   const stripe = fakeStripe();
-  const app = testApp(db, { billing: { client: stripe.client, webhookSecret: SECRET }, logger: { level: 'info', stream: { write: (m: string) => logs.push(m) } } });
+  const app = testApp(db, { billing: { client: stripe.client, webhookSecret: SECRET, checkoutOpen: true }, logger: { level: 'info', stream: { write: (m: string) => logs.push(m) } } });
   apps.push(app);
   const u = await customerUser();
   stripe.subs.set(u.customerId, [period('active')]);

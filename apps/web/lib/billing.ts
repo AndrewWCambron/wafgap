@@ -24,9 +24,11 @@ export function billingStatusLine(b: BillingSummary): { text: string; tone: "ok"
   return { text: "You're on the Free plan.", tone: "info" };
 }
 
+/** Plans are only mentioned when Pro can be bought or this user has something to manage (DECISIONS #67). */
+export const showPlans = (b: BillingSummary): boolean => b.checkoutAvailable || b.plan === "pro" || b.hasCustomer;
+
 /** Which billing buttons to show: one subscription per user, managed in the portal once it exists. */
 export function billingActions(b: BillingSummary): { upgrade: boolean; manage: boolean } {
-  if (!b.checkoutAvailable) return { upgrade: false, manage: false };
   const subscribed = b.plan === "pro" || b.paymentFailed;
-  return { upgrade: !subscribed, manage: b.hasCustomer };
+  return { upgrade: b.checkoutAvailable && !subscribed, manage: b.hasCustomer };
 }
