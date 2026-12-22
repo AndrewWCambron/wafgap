@@ -6,7 +6,7 @@ WAFGap reads the attacks Cloudflare's WAF blocked on your site, finds the route 
 
 **Why:** about half of surveyed organizations rely on a WAF to cover known flaws: 14% use it instead of patching and 36% as a temporary safeguard ([Dark Reading, 2022](https://www.darkreading.com/cyberattacks-data-breaches/half-of-orgs-use-web-application-firewalls-to-paper-over-flaws)). A WAF rule can be bypassed, changed or skipped. WAFGap shows which endpoints depend on it, so you can fix the code behind them.
 
-**Try it:** [app.wafgap.com](https://app.wafgap.com). Today it supports **Express and Next.js apps behind Cloudflare, with the code on GitHub**.
+**Try it:** [see example findings](https://app.wafgap.com/demo) without signing up, or connect your own app at [app.wafgap.com](https://app.wafgap.com). Today it supports **Express and Next.js apps behind Cloudflare, with the code on GitHub**.
 
 [![Demo: a likely exposed SQL injection finding, its analysis, the GitHub issue WAFGap opened, and the issue closing when the finding is marked fixed](apps/web/public/demo-poster.png)](apps/web/public/demo.mp4)
 

@@ -2,7 +2,7 @@
  * Pure tallying and formatting for the demo eval (`eval:demo`). No I/O.
  */
 import { z } from 'zod';
-import { AttackClassSchema, RouteFrameworkSchema, VerdictValueSchema, type AttackClass, type VerdictValue } from '@wafgap/shared';
+import { AttackClassSchema, RouteFrameworkSchema, VerdictValueSchema, type AttackClass, type LlmVerdict, type VerdictValue } from '@wafgap/shared';
 
 /** `expected-verdicts.json` in the demo repo. */
 export const ExpectedVerdictsSchema = z.object({
@@ -48,6 +48,8 @@ export interface EvalRun {
   inputTokens: number;
   outputTokens: number;
   latencyMs: number;
+  /** The accepted analysis text, for --out only (the public demo page is generated from it). */
+  analysis?: Pick<LlmVerdict, 'reasoning' | 'evidence' | 'suggestedFix'>;
   error?: string;
 }
 

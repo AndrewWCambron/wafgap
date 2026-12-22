@@ -11,6 +11,7 @@ import { blobUrl, issueUrl } from "@/lib/github";
 import { findingBadge, notAnalyzedReason } from "@/lib/verdicts";
 import { Pill, Untrusted } from "../../../../badges";
 import { ErrorNote, Loading } from "../../../../components";
+import { AnalysisText, InjectionWarning } from "../../../../finding-parts";
 import { StatusForm } from "../status-form";
 
 type Props = PageProps<"/projects/[id]/findings/[fid]">;
@@ -65,11 +66,7 @@ async function Body({ params }: { params: Props["params"] }) {
         </div>
       </header>
 
-      {finding.injectionSuspected && (
-        <p role="alert" className="max-w-3xl rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          Possible prompt injection: the attack data or the code contains text that looks like instructions to the model. Treat this verdict with suspicion and check the code yourself.
-        </p>
-      )}
+      {finding.injectionSuspected && <InjectionWarning />}
 
       <section className="max-w-3xl space-y-3">
         <h2 className="text-lg font-semibold">Analysis</h2>
@@ -77,14 +74,7 @@ async function Body({ params }: { params: Props["params"] }) {
           <p className="text-sm text-zinc-600">{reason}</p>
         ) : (
           <>
-            {/* LLM output: plain text, never HTML or markdown. */}
-            <p className="whitespace-pre-wrap text-sm">{finding.reasoning}</p>
-            {finding.suggestedFix && (
-              <div className="space-y-1">
-                <h3 className="text-sm font-medium">Suggested fix</h3>
-                <p className="whitespace-pre-wrap text-sm">{finding.suggestedFix}</p>
-              </div>
-            )}
+            <AnalysisText reasoning={finding.reasoning} suggestedFix={finding.suggestedFix} />
             <p className="text-xs text-zinc-500">
               {finding.model} · prompt {finding.promptVersion} · commit {finding.analyzedCommitSha?.slice(0, 7) ?? "?"} · {formatDate(finding.analyzedAt)}
             </p>

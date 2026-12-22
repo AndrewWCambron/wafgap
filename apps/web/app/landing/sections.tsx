@@ -29,6 +29,9 @@ export function Hero() {
           <Link href="/sign-up" className={primaryButton}>
             Get started
           </Link>
+          <Link href="/demo" className={plainButton}>
+            See example findings
+          </Link>
           <SignInButton>
             <button className={plainButton}>Sign in</button>
           </SignInButton>

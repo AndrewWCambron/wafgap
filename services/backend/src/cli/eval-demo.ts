@@ -112,6 +112,11 @@ async function runOnce(llmClient: LlmClient, item: (typeof prepared)[number]): P
       inputTokens: result.usage.inputTokens,
       outputTokens: result.usage.outputTokens,
       latencyMs: Date.now() - started,
+      analysis: {
+        reasoning: accepted.verdict.reasoning,
+        evidence: accepted.verdict.evidence,
+        suggestedFix: accepted.verdict.suggestedFix,
+      },
     };
   } catch (err) {
     // Transport failure after the SDK's retries. Record the class name only, never the message
@@ -157,7 +162,8 @@ const summary = summarize(
 console.log(formatSummary(summary));
 
 if (values.out) {
-  await writeFile(values.out, JSON.stringify({ at: new Date().toISOString(), runs, summary, results }, null, 2));
+  const cases = planned.map((p) => ({ ...p.case, framework: p.route.framework, files: p.route.files, events: p.events }));
+  await writeFile(values.out, JSON.stringify({ at: new Date().toISOString(), runs, cases, summary, results }, null, 2));
   console.log(`raw results written to ${values.out}`);
 }
 process.exit(summary.pass ? 0 : 1);
