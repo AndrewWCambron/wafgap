@@ -40,7 +40,7 @@ We use these providers to run the service:
 |---|---|---|
 | Clerk | Sign-in and accounts | United States |
 | Vercel | Hosts the dashboard (app.wafgap.com) | United States |
-| Amazon Web Services | Runs the API and background jobs, encryption keys (KMS), secrets, logs, the weekly email (SES) | United States (us-east-1) |
+| Amazon Web Services | Runs the API and background jobs, encryption keys (KMS), secrets, logs, encrypted database backups (S3), the weekly email (SES) | United States (us-east-1) |
 | Supabase | Database | United States (East) |
 | Cloudflare | Protects our own API (api.wafgap.com) and handles @wafgap.com email | Global network |
 | Stripe (Link) | Payments, tax and subscriptions as merchant of record (Pro only) | United States |
@@ -60,6 +60,7 @@ We don't sell your data, share it for advertising, or use it to train models.
 | Blocked requests | 30 days, then deleted automatically |
 | Server logs (AWS) | 14 days. They record API request methods and URLs, job outcomes and counts, and sometimes repository file paths; never tokens, webhook URLs or source code |
 | Projects, findings, scans | Until you delete the project or your account |
+| Database backups | About 14 days, then deleted automatically. They hold everything above except the blocked requests themselves, so data you delete stays in them until they expire |
 | Your account | Until you delete it |
 | Billing records at Stripe | Your Stripe customer is deleted with your account; Stripe keeps payment and tax records as the law requires |
 | Code sent to Anthropic | Deleted by Anthropic within 30 days (see above) |
@@ -70,10 +71,10 @@ Only the cookies Clerk needs to keep you signed in. No analytics, no advertising
 
 ## Your choices
 
-- **Delete a project:** project page → Delete project. This removes its token, blocked requests, findings and scans at once.
+- **Delete a project:** project page → Delete project. This removes its token, blocked requests, findings and scans from our database at once; backups expire within about 14 days.
 - **Turn off notifications:** project settings → GitHub issues and Slack webhook.
 - **Turn off the weekly email:** **Account** → Turn off the weekly email, or the unsubscribe link in any of the emails.
-- **Delete your account:** **Account** → Delete my account. This removes every project and everything under it, your GitHub links, and your sign-in, right away, and cancels a Pro subscription. The WAFGap GitHub App stays installed until you remove it in [GitHub's settings](https://github.com/settings/installations), and issues already opened stay in your repositories.
+- **Delete your account:** **Account** → Delete my account. This removes every project and everything under it, your GitHub links, and your sign-in, right away, and cancels a Pro subscription. Database backups that still hold your data expire within about 14 days; we use them only to recover from a failure, and if we ever do, we delete your data again. The WAFGap GitHub App stays installed until you remove it in [GitHub's settings](https://github.com/settings/installations), and issues already opened stay in your repositories.
 - **See or correct your data:** most of it is visible in the dashboard. For anything else, or to ask what we hold about you, email privacy@wafgap.com.
 - **Your rights:** depending on where you live, you may have the right to access, correct, delete or export your personal data, to object to or restrict how we use it, and to complain to your data protection authority. Email privacy@wafgap.com and we'll respond within 30 days.
 

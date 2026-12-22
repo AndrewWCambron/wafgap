@@ -5,6 +5,10 @@ import { Match, Template } from 'aws-cdk-lib/assertions';
 import { DeployConfigSchema } from '../lib/config.js';
 import { WafgapStack } from '../lib/stack.js';
 
+type Fn = { Properties: Record<string, any> };
+/** The API and the worker. The backup function is an image, tested on its own below. */
+const zipFunctions = (tpl: Template) => (Object.values(tpl.findResources('AWS::Lambda::Function')) as Fn[]).filter((f) => f.Properties.PackageType !== 'Image');
+
 const CONFIG = DeployConfigSchema.parse({
   alertEmail: 'alerts@example.com',
   apiDomain: 'api.example.com',
@@ -35,7 +39,7 @@ test('cost: nothing billed by the hour, no VPC', () => {
 });
 
 test('functions: Node 24 on arm64, sizes and timeouts, production env without secret values', () => {
-  const fns = resources('AWS::Lambda::Function');
+  const fns = zipFunctions(t);
   assert.equal(fns.length, 2);
   const byTimeout = Object.fromEntries(fns.map((f) => [f.Properties.Timeout, f.Properties]));
   assert.deepEqual([byTimeout[15]!.MemorySize, byTimeout[300]!.MemorySize], [512, 1024]);
@@ -73,13 +77,13 @@ test('queue: worker gets batches of 5 with partial failures, at most 5 at once; 
 });
 
 test('schedules: tick every 15 minutes, a daily prune and a weekly digest, as SQS messages', () => {
-  const s = resources('AWS::Scheduler::Schedule').map((r) => [r.Properties.ScheduleExpression, r.Properties.Target.Input]);
+  const s = resources('AWS::Scheduler::Schedule').filter((r) => String(r.Properties.Target.Input).includes('"type"')).map((r) => [r.Properties.ScheduleExpression, r.Properties.Target.Input]);
   assert.deepEqual(s.sort(), [['cron(0 14 ? * MON *)', '{"type":"digest"}'], ['cron(17 3 * * ? *)', '{"type":"prune"}'], ['rate(15 minutes)', '{"type":"tick"}']]);
 });
 
-test('logs: 14-day retention for both functions', () => {
+test('logs: 14-day retention for every function', () => {
   const groups = resources('AWS::Logs::LogGroup');
-  assert.equal(groups.length, 2);
+  assert.equal(groups.length, 3);
   for (const g of groups) assert.equal(g.Properties.RetentionInDays, 14);
 });
 
@@ -128,16 +132,16 @@ test('deploy config: strict, https only, region defaults to us-east-1', () => {
   assert.throws(() => DeployConfigSchema.parse({ ...CONFIG, github: { ...CONFIG.github, oauthRedirectUrl: 'http://app.example.com/cb' } }));
 });
 
-test('bundling: both handlers bundle with esbuild (ESM, Node 24)', { timeout: 180_000 }, () => {
+test('bundling: the handlers bundle with esbuild (ESM, Node 24)', { timeout: 180_000 }, () => {
   const bundled = synth(CONFIG, false);
-  const fns = Object.values(bundled.findResources('AWS::Lambda::Function')) as Array<{ Properties: Record<string, any> }>;
+  const fns = zipFunctions(bundled);
   assert.equal(fns.length, 2);
   for (const f of fns) assert.equal(f.Properties.Handler, 'index.handler');
 });
 
 test('billing (M9): the Stripe Price goes to the API only; Stripe secrets never in the environment', () => {
   const b = synth(DeployConfigSchema.parse({ ...CONFIG, stripePriceId: 'price_1TestTest' }));
-  const fns = Object.values(b.findResources('AWS::Lambda::Function')) as Array<{ Properties: Record<string, any> }>;
+  const fns = zipFunctions(b);
   const worker = fns.find((f) => f.Properties.Timeout === 300)!.Properties.Environment.Variables;
   const api = fns.find((f) => f.Properties.Timeout === 15)!.Properties.Environment.Variables;
   assert.equal(api.STRIPE_PRICE_ID, 'price_1TestTest');
@@ -154,7 +158,7 @@ test('email digest (M7): SES identity with DKIM and MAIL FROM, suppression, one 
     ConfigurationSetAttributes: { ConfigurationSetName: Match.anyValue() },
   });
   e.hasResourceProperties('AWS::SES::ConfigurationSet', { SuppressionOptions: { SuppressedReasons: ['BOUNCE', 'COMPLAINT'] } });
-  const fns = Object.values(e.findResources('AWS::Lambda::Function')) as Array<{ Properties: Record<string, any> }>;
+  const fns = zipFunctions(e);
   const worker = fns.find((f) => f.Properties.Timeout === 300)!.Properties.Environment.Variables;
   const api = fns.find((f) => f.Properties.Timeout === 15)!.Properties.Environment.Variables;
   assert.equal(worker.EMAIL_FROM, 'WAFGap <digest@example.com>');
@@ -201,7 +205,7 @@ test('SECURITY: keyless LLM: the worker role has a fixed name; STS tokens only f
     Null: { 'sts:IdentityTokenAudience': 'false' },
     NumericLessThanEquals: { 'sts:DurationSeconds': 300 },
   });
-  const fns = Object.values(fed.findResources('AWS::Lambda::Function')) as Array<{ Properties: Record<string, any> }>;
+  const fns = zipFunctions(fed);
   const worker = fns.find((f) => f.Properties.Timeout === 300)!.Properties.Environment.Variables;
   const api = fns.find((f) => f.Properties.Timeout === 15)!.Properties.Environment.Variables;
   assert.equal(worker.ANTHROPIC_FEDERATION_RULE_ID, 'fdrl_01TESTTESTTEST');
@@ -212,4 +216,50 @@ test('SECURITY: keyless LLM: the worker role has a fixed name; STS tokens only f
   // Only the worker role may get the STS permission: it is attached to the worker's policy.
   const stsPolicy = Object.values(fed.findResources('AWS::IAM::Policy')).find((p: any) => p.Properties.PolicyDocument.Statement.some((s: any) => s.Action === 'sts:GetWebIdentityToken')) as any;
   assert.deepEqual(stsPolicy.Properties.Roles, [{ Ref: Object.keys(fed.findResources('AWS::IAM::Role', { Properties: { RoleName: 'wafgap-worker' } }))[0] }]);
+});
+
+test('backup: nightly image function with a private, versioned, retained bucket and about 14 days of backups', () => {
+  t.resourceCountIs('AWS::S3::Bucket', 1);
+  t.hasResource('AWS::S3::Bucket', {
+    DeletionPolicy: 'Retain',
+    UpdateReplacePolicy: 'Retain',
+    Properties: Match.objectLike({
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true },
+      VersioningConfiguration: { Status: 'Enabled' },
+      BucketEncryption: { ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: 'AES256' } }] },
+      LifecycleConfiguration: {
+        Rules: Match.arrayWith([Match.objectLike({ Status: 'Enabled', ExpirationInDays: 12, NoncurrentVersionExpiration: { NoncurrentDays: 1 } })]),
+      },
+    }),
+  });
+  t.hasResourceProperties('AWS::S3::BucketPolicy', { PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({ Effect: 'Deny', Condition: { Bool: { 'aws:SecureTransport': 'false' } } })]) } });
+  t.hasResourceProperties('AWS::Lambda::Function', { PackageType: 'Image', Architectures: ['x86_64'], Timeout: 600 });
+  t.hasResourceProperties('AWS::Scheduler::Schedule', { ScheduleExpression: 'cron(37 4 * * ? *)' });
+});
+
+test('SECURITY: the backup role can read the app secret and add backups, nothing else; no secret in its environment', () => {
+  const [id, fn] = Object.entries(t.findResources('AWS::Lambda::Function', { Properties: { PackageType: 'Image' } }))[0]! as [string, Fn];
+  assert.deepEqual(Object.keys(fn.Properties.Environment.Variables).sort(), ['APP_SECRET_ID', 'BACKUP_BUCKET', 'NODE_ENV']);
+  const role = fn.Properties.Role['Fn::GetAtt'][0];
+  const policies = resources('AWS::IAM::Policy');
+  const actions = policies.filter((p) => p.Properties.Roles.some((r: { Ref: string }) => r.Ref === role)).flatMap((p) => p.Properties.PolicyDocument.Statement.flatMap((s: { Action: string | string[] }) => s.Action));
+  assert.deepEqual(actions.sort(), ['s3:PutObject', 'secretsmanager:DescribeSecret', 'secretsmanager:GetSecretValue']);
+  // Nobody else in the stack touches the bucket.
+  const s3Policies = policies.filter((p) => JSON.stringify(p.Properties.PolicyDocument).includes('"s3:'));
+  assert.equal(s3Policies.length, 1);
+  const invoke = policies.filter((p) => JSON.stringify(p.Properties.PolicyDocument).includes('lambda:InvokeFunction'));
+  assert.equal(invoke.length, 1);
+  assert.ok(JSON.stringify(invoke).includes(id));
+});
+
+test('backup alarms: one on a failure, one when no backup succeeded, counting missing data as none', () => {
+  t.hasResourceProperties('AWS::CloudWatch::Alarm', { MetricName: 'Errors', Namespace: 'AWS/Lambda', Threshold: 0, ComparisonOperator: 'GreaterThanThreshold', AlarmActions: Match.anyValue() });
+  t.hasResourceProperties('AWS::CloudWatch::Alarm', {
+    Metrics: Match.arrayWith([Match.objectLike({ Expression: 'invocations - errors' })]),
+    Threshold: 1,
+    ComparisonOperator: 'LessThanThreshold',
+    EvaluationPeriods: 5,
+    TreatMissingData: 'breaching',
+    AlarmActions: Match.anyValue(),
+  });
 });

@@ -15,11 +15,13 @@
     "dev:osv": "tsx src/cli/dev-osv.ts",
     "dev:deps": "tsx src/cli/dev-deps.ts",
     "dev:api": "tsx src/api/local.ts",
-    "dev:github": "tsx src/cli/dev-github.ts"
+    "dev:github": "tsx src/cli/dev-github.ts",
+    "backup:restore": "tsx src/cli/restore-backup.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
     "@aws-sdk/client-kms": "^3.1189.0",
+    "@aws-sdk/client-s3": "^3.1195.0",
     "@aws-sdk/client-secrets-manager": "^3.1190.0",
     "@aws-sdk/client-sesv2": "^3.1192.0",
     "@aws-sdk/client-sqs": "^3.1190.0",

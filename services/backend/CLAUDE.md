@@ -24,6 +24,7 @@ src/
   email/              digest.ts: pure weekly email (escaped, one-click headers); token.ts: unsubscribe HMAC; ses.ts: SESv2 sender; clerk.ts: address lookup at send time (never stored or logged)
   notify/             issue.ts: pure issue title/body rendering (untrusted text only in code blocks, THREAT_MODEL T8); slack.ts: escaped message + webhook POST (URL never logged, T7); digest.ts: weekly digest issue + comment
   api/                app.ts, lambda.ts (entry) + lambdaHandler.ts (@fastify/aws-lambda adapter: base64 bodies decoded to bytes, comma query parsing off), local.ts, routes/
+  backup/             nightly pg_dump to S3, its own image Lambda (infra/backup): postgres.ts (libpq settings, what is dumped), run.ts (dump → check → upload), lambda.ts (entry). Restore: cli/restore-backup.ts
   worker/             runner.ts (createJobRunner: one job, shared with dev:api), sqs.ts (handleSqsBatch: zod-parse each record, partial batch failures), lambda.ts (entry)
 ```
 
