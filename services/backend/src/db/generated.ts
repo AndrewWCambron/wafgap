@@ -23,6 +23,15 @@ export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface AnalysisUsage {
+  created_at: Generated<Timestamp>;
+  day: Timestamp;
+  key: Generated<string>;
+  scope: string;
+  updated_at: Generated<Timestamp>;
+  used: number;
+}
+
 export interface AttackEvents {
   action: string;
   attack_class: string;
@@ -175,6 +184,7 @@ export interface Users {
 }
 
 export interface DB {
+  analysis_usage: AnalysisUsage;
   attack_events: AttackEvents;
   dependency_findings: DependencyFindings;
   findings: Findings;

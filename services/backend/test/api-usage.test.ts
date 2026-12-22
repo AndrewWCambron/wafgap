@@ -2,6 +2,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ProjectUsageSchema } from '@wafgap/shared';
 import { createDb } from '../src/db/client.js';
+import { utcDay } from '../src/db/analysisUsage.js';
 import { LIMIT_DEFAULTS } from '../src/config.js';
 import { seedProject, seedUser, testApp, type SeededUser } from './helpers/api.js';
 
@@ -10,17 +11,19 @@ const users: string[] = [];
 const apps: Array<ReturnType<typeof testApp>> = [];
 after(async () => {
   for (const a of apps) await a.close();
+  await db.deleteFrom('analysis_usage').where('day', '=', utcDay(NOW)).execute();
   if (users.length) await db.deleteFrom('users').where('id', 'in', users).execute();
   await destroy();
 });
 
-// A day no other test writes scans on, so the service-wide count is ours alone.
+// A day no other test counts analyses on, so the service-wide count is ours alone.
+const DAY = '2031-03-04';
 const NOW = new Date('2031-03-04T10:00:00Z');
 const TODAY = new Date('2031-03-04T01:00:00Z');
 const YESTERDAY = new Date('2031-03-03T23:00:00Z');
 
-function app(limits: { perProjectPerDay: number; perProjectPerDayPro?: number; globalPerDay: number; maxFindings: number }) {
-  const a = testApp(db, { limits: { perProjectPerDayPro: 100, ...limits }, now: () => NOW });
+function app(limits: { perProjectPerDay: number; perProjectPerDayPro?: number; globalPerDay: number; freePerDay?: number; maxFindings: number }) {
+  const a = testApp(db, { limits: { perProjectPerDayPro: 100, freePerDay: 1_000_000, ...limits }, now: () => NOW });
   apps.push(a);
   return a;
 }
@@ -44,6 +47,14 @@ async function seed() {
     { project_id: a, trigger: 'manual', status: 'succeeded', analyses_run: 2, created_at: NOW },
     { project_id: a, trigger: 'schedule', status: 'succeeded', analyses_run: 9, created_at: YESTERDAY },
     { project_id: b, trigger: 'schedule', status: 'succeeded', analyses_run: 7, created_at: TODAY },
+  ]).execute();
+  // The service-wide counts, as reserveAnalysis would leave them.
+  await db.deleteFrom('analysis_usage').where('day', '=', utcDay(NOW)).execute();
+  await db.insertInto('analysis_usage').values([
+    { day: DAY, scope: 'user', key: alice.userId, used: 5 },
+    { day: DAY, scope: 'user', key: bob.userId, used: 7 },
+    { day: DAY, scope: 'free', used: 12 },
+    { day: DAY, scope: 'total', used: 12 },
   ]).execute();
   await finding(a, { verdict: 'likely_exposed' });
   await finding(a, { verdict: 'likely_handled' });
@@ -71,24 +82,25 @@ test('usage: today only, this project only; limits and reset time', async () => 
 
 test('usage: analysisAvailable is false at either limit, and the service-wide numbers are never returned', async () => {
   const s = await seed();
-  // The service-wide total today is at least 5 + 7 from this seed (other seeds on this day add more).
   const projectFull = await get(app({ perProjectPerDay: 5, globalPerDay: 100_000, maxFindings: 50 }), s.alice, s.a);
   assert.equal(projectFull.json().analysisAvailable, false);
   const globalFull = await get(app({ perProjectPerDay: 10, globalPerDay: 12, maxFindings: 50 }), s.alice, s.a);
   assert.equal(globalFull.json().analysisAvailable, false, 'room in the project, none service-wide');
   assert.equal(globalFull.json().analyses.limit, 10, 'only the project limit is shown');
   assert.ok(!JSON.stringify(globalFull.json()).includes('12'), 'the global limit and total are not in the response');
+  const freeFull = await get(app({ perProjectPerDay: 10, globalPerDay: 100_000, freePerDay: 12, maxFindings: 50 }), s.alice, s.a);
+  assert.equal(freeFull.json().analysisAvailable, false, 'the Free share is used up');
 });
 
 test('usage: a Pro owner gets the Pro per-project limit; an expired Pro gets Free again', async () => {
   const s = await seed();
-  const limits = { perProjectPerDay: 5, perProjectPerDayPro: 40, globalPerDay: 100_000, maxFindings: 50 };
+  const limits = { perProjectPerDay: 5, perProjectPerDayPro: 40, globalPerDay: 100_000, freePerDay: 1, maxFindings: 50 };
   const setProUntil = (d: Date) => db.updateTable('users').set({ pro_until: d }).where('id', '=', s.alice.userId).execute();
   await setProUntil(new Date(NOW.getTime() + 3600_000));
   const pro = (await get(app(limits), s.alice, s.a)).json();
   assert.equal(pro.plan, 'pro');
   assert.deepEqual(pro.analyses, { used: 5, limit: 40 });
-  assert.equal(pro.analysisAvailable, true, 'room under the Pro limit');
+  assert.equal(pro.analysisAvailable, true, 'room under the Pro limit, though the Free share is full');
   await setProUntil(new Date(NOW.getTime() - 1));
   const free = (await get(app(limits), s.alice, s.a)).json();
   assert.equal(free.plan, 'free');

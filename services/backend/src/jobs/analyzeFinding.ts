@@ -17,15 +17,14 @@ import {
   getFindingForAnalysis,
   noteUnanalyzable,
   recordLlmUsage,
-  reserveAnalysis,
   sampleEvents,
   saveAnalysis,
 } from '../db/analysis.js';
 import { CAP_REACHED } from '../db/findings.js';
 import { getProjectForJob } from '../db/projects.js';
 import { filesFingerprint, type RepoReader } from '../github/repo.js';
-import { perProjectCap, type AnalysisLimits } from './planAnalyses.js';
-import { projectPlan } from '../db/billing.js';
+import type { AnalysisLimits } from '../billing/limits.js';
+import { reserveAnalysis } from '../db/analysisUsage.js';
 import type { Job, JobQueue } from './queue.js';
 
 export type AnalyzeJob = Extract<Job, { type: 'analyze_finding' }>;
@@ -63,13 +62,7 @@ export async function analyzeFinding(
   const fingerprint = filesFingerprint(files);
   if (finding.verdict !== null && finding.analyzedFileSha === fingerprint) return 'unchanged';
 
-  const reserved = await reserveAnalysis(db, {
-    projectId: project.id,
-    scanId: job.scanId,
-    now: deps.now(),
-    perProject: perProjectCap(deps.limits, await projectPlan(db, project.id, deps.now())),
-    global: deps.limits.globalPerDay,
-  });
+  const reserved = await reserveAnalysis(db, { projectId: project.id, scanId: job.scanId, now: deps.now(), limits: deps.limits });
   if (!reserved) {
     log('analyze_finding: daily cap reached', { projectId: project.id, findingId: finding.id });
     return 'daily_cap';

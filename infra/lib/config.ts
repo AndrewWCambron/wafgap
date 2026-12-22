@@ -57,6 +57,8 @@ export const DeployConfigSchema = z.strictObject({
    */
   stripePriceId: z.string().regex(/^price_[A-Za-z0-9]{6,}$/).optional(),
   maxAnalysesGlobalPerDay: z.number().int().nonnegative().default(500),
+  /** DECISIONS #66: all Free users together; the rest of the global cap is kept for Pro. */
+  maxAnalysesFreePerDay: z.number().int().nonnegative().default(350),
 });
 export type DeployConfig = z.infer<typeof DeployConfigSchema>;
 

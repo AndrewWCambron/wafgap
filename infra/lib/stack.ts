@@ -138,6 +138,7 @@ export class WafgapStack extends Stack {
       // Issue links (worker) and Stripe Checkout return URLs (API).
       APP_URL: config.appUrl ?? config.clerk.authorizedParties[0]!,
       MAX_ANALYSES_GLOBAL_PER_DAY: String(config.maxAnalysesGlobalPerDay),
+      MAX_ANALYSES_FREE_PER_DAY: String(config.maxAnalysesFreePerDay),
     };
     const api = fn('Api', `${BACKEND}/api/lambda.ts`, {
       memorySize: 512,

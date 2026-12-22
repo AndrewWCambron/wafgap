@@ -37,17 +37,6 @@ export async function userPlan(db: Database, userId: string, now: Date): Promise
   return planAt(r?.pro_until ?? null, now);
 }
 
-/** The plan of the project's owner. Scoped by project id (jobs and project routes already own it). */
-export async function projectPlan(db: Database, projectId: string, now: Date): Promise<Plan> {
-  const r = await db
-    .selectFrom('projects as p')
-    .innerJoin('users as u', 'u.id', 'p.user_id')
-    .select('u.pro_until')
-    .where('p.id', '=', projectId)
-    .executeTakeFirst();
-  return planAt(r?.pro_until ?? null, now);
-}
-
 /**
  * The user's Stripe customer, created on first use with the user row locked, so two concurrent
  * checkouts can't make two customers (Stripe's idempotency key covers retries of the create).

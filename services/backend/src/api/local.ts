@@ -76,7 +76,7 @@ if (cipher) {
     github: github?.client ?? null,
     appUrl: config.APP_URL ?? 'http://localhost:3000',
     maxFindings: config.MAX_FINDINGS_PER_PROJECT,
-    limits: { perProjectPerDay: config.MAX_ANALYSES_PER_PROJECT_PER_DAY, perProjectPerDayPro: config.MAX_ANALYSES_PER_PROJECT_PER_DAY_PRO, globalPerDay: config.MAX_ANALYSES_GLOBAL_PER_DAY },
+    limits: usageLimits(config),
     log,
   });
 }
