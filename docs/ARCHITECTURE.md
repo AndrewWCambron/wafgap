@@ -145,7 +145,8 @@ analyze_finding(project_id, finding_id, scan_id, commit_sha, files, framework)
   1. Load the finding through its project (another project's finding id finds nothing).
   2. Read the files at that commit. Handler gone → analysis_note 'handler_not_found'.
      Same fingerprint as the stored analysis → stop (a replay does nothing).
-  3. Reserve one analysis on the scan row (both daily caps, DECISIONS #39). No room → stop.
+  3. Reserve one analysis: on the scan row and, in the same transaction, on every daily counter
+     that applies (`analysis_usage`, DECISIONS #66). Any limit full → nothing is counted, stop.
   4. Build the prompt (the route's framework, sanitized sample events + numbered code; jobs
      queued without a framework are Express). Call the LLM (no tools) with
      structured outputs that return the verdict JSON. Add token usage to the scan row.

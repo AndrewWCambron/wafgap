@@ -5,9 +5,10 @@ import { isLocalDatabaseUrl } from '../db/connection.js';
 export const BACKUP_SCHEMAS = ['public', 'supabase_migrations'] as const;
 /**
  * Dumped without rows: raw blocked requests can hold visitors' personal data and expire after 30
- * days anyway. Findings keep their own counts (DECISIONS #63).
+ * days anyway. Findings keep their own counts (DECISIONS #63). Daily analysis counts keep user and zone
+ * ids for about two days after deletion; in a backup they would stay for 14 (DECISIONS #66).
  */
-export const TABLES_WITHOUT_ROWS = ['public.attack_events'] as const;
+export const TABLES_WITHOUT_ROWS = ['public.attack_events', 'public.analysis_usage'] as const;
 
 /**
  * libpq settings for a database URL. In the environment, never in arguments, so the password can't

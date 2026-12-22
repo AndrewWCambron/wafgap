@@ -1,4 +1,4 @@
-/** Findings analysis: what to analyze, the daily caps, and saving verdicts. Always scoped by project. */
+/** Findings analysis: what to analyze and saving verdicts (the daily limits: analysisUsage.ts). Always scoped by project. */
 import { sql } from 'kysely';
 import type { LlmUsage, ValidationResult } from '@wafgap/analyzer';
 import type { PromptEvent } from '@wafgap/analyzer';
@@ -75,41 +75,6 @@ export async function getFindingForAnalysis(db: Database, projectId: string, fin
 }
 
 /** Start of the UTC day containing `now`. */
-export const utcDayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-
-/** Analyses counted today, for one project and across all projects. */
-export async function analysesToday(db: Database, projectId: string, now: Date): Promise<{ project: number; global: number }> {
-  const day = utcDayStart(now);
-  // `analyses_run > 0` lets the global sum use the partial index scans_analyses_day_idx.
-  const r = await sql<{ project: string; global: string }>`
-    select
-      (select coalesce(sum(analyses_run), 0) from scans where project_id = ${projectId} and created_at >= ${day}) as project,
-      (select coalesce(sum(analyses_run), 0) from scans where created_at >= ${day} and analyses_run > 0) as global
-  `.execute(db);
-  const row = r.rows[0]!;
-  return { project: Number(row.project), global: Number(row.global) };
-}
-
-/**
- * Counts one analysis on the scan BEFORE the LLM is called, only while both daily caps have room.
- * Failed calls stay counted, so retries can't spend past the cap. Concurrent jobs (at most the
- * worker's reserved concurrency) can overshoot by that many minus one (DECISIONS #39).
- */
-export async function reserveAnalysis(
-  db: Database,
-  opts: { projectId: string; scanId: string; now: Date; perProject: number; global: number },
-): Promise<boolean> {
-  const day = utcDayStart(opts.now);
-  const r = await sql<{ id: string }>`
-    update scans set analyses_run = analyses_run + 1
-    where id = ${opts.scanId} and project_id = ${opts.projectId}
-      and (select coalesce(sum(analyses_run), 0) from scans where project_id = ${opts.projectId} and created_at >= ${day}) < ${opts.perProject}
-      and (select coalesce(sum(analyses_run), 0) from scans where created_at >= ${day} and analyses_run > 0) < ${opts.global}
-    returning id
-  `.execute(db);
-  return r.rows.length === 1;
-}
-
 export async function recordLlmUsage(db: Database, projectId: string, scanId: string, usage: LlmUsage): Promise<void> {
   await db
     .updateTable('scans')

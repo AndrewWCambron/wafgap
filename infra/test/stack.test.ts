@@ -60,6 +60,7 @@ test('functions: Node 24 on arm64, sizes and timeouts, production env without se
     f.Environment.Variables.MAX_ANALYSES_PER_PROJECT_PER_DAY,
     f.Environment.Variables.MAX_ANALYSES_PER_PROJECT_PER_DAY_PRO,
     f.Environment.Variables.MAX_ANALYSES_GLOBAL_PER_DAY,
+    f.Environment.Variables.MAX_ANALYSES_FREE_PER_DAY,
   ];
   assert.ok(limits(byTimeout[300]!).every(Boolean));
   assert.deepEqual(limits(byTimeout[15]!), limits(byTimeout[300]!));

@@ -6,6 +6,7 @@ import { analysisFiles, discoverRoutes, MAX_FILES, type LlmAnalysis, type LlmCli
 import { createCloudflareClient, type ZoneSettings } from '@wafgap/cloudflare';
 import type { OsvClient } from '@wafgap/osv';
 import { createDb } from '../src/db/client.js';
+import { utcDay } from '../src/db/analysisUsage.js';
 import type { GitHubClient, RepoTree } from '../src/github/client.js';
 import { createRepoReader, filesFingerprint, MAX_REPO_SOURCE_FILES, pickConfigFiles, pickLockfiles, pickManifestFiles, pickSourceFiles } from '../src/github/repo.js';
 import type { Job, JobQueue } from '../src/jobs/queue.js';
@@ -113,7 +114,7 @@ const fakeOsv: OsvClient = {
   },
 };
 
-async function setup(opts: { limits?: { perProjectPerDay: number; perProjectPerDayPro?: number; globalPerDay: number }; llm?: LlmClient | null; repo?: Record<string, string> } = {}) {
+async function setup(opts: { limits?: { perProjectPerDay: number; perProjectPerDayPro?: number; globalPerDay: number; freePerDay?: number }; llm?: LlmClient | null; repo?: Record<string, string> } = {}) {
   const user = await seedUser(db, users);
   const projectId = await seedProject(db, user.userId);
   const host = (await db.selectFrom('projects').select('hostnames').where('id', '=', projectId).executeTakeFirstOrThrow()).hostnames[0]!;
@@ -140,7 +141,7 @@ async function setup(opts: { limits?: { perProjectPerDay: number; perProjectPerD
     github: null,
     appUrl: null,
     maxFindings: 100,
-    limits: { perProjectPerDayPro: 100, ...(opts.limits ?? { perProjectPerDay: 20, globalPerDay: 1_000_000 }) },
+    limits: { perProjectPerDayPro: 100, freePerDay: 1_000_000, ...(opts.limits ?? { perProjectPerDay: 20, globalPerDay: 1_000_000 }) },
     log: () => {},
   };
   return { user, projectId, host, ghCalls, llmCalls, queue, run: createJobRunner(deps), deps, events };
@@ -334,7 +335,7 @@ test('SECURITY: daily caps are reserved before the LLM call, per project and glo
   assert.equal(s.llmCalls.n, 1, 'per-project cap holds');
 
   // Global cap: today's total across all projects already at the limit → nothing runs.
-  const used = Number((await sql<{ n: string }>`select coalesce(sum(analyses_run),0) n from scans where created_at >= ${new Date(Date.UTC(2026, 11, 14))} and analyses_run > 0`.execute(db)).rows[0]!.n);
+  const used = (await db.selectFrom('analysis_usage').select('used').where('day', '=', utcDay(NOW)).where('scope', '=', 'total').executeTakeFirstOrThrow()).used;
   const g = await setup({ limits: { perProjectPerDay: 20, globalPerDay: used } });
   await g.run({ type: 'poll_project', projectId: g.projectId });
   assert.equal(g.queue.jobs.filter((j) => j.type === 'analyze_finding').length, 0);

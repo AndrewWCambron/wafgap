@@ -18,6 +18,7 @@
   "maxAnalysesPerProjectPerDayPro": 100,
   "stripePriceId": "price_1ExamplePrice00",
   "maxAnalysesGlobalPerDay": 500,
+  "maxAnalysesFreePerDay": 350,
   "emailDomain": "wafgap.com",
   "anthropicFederation": {
     "ruleId": "fdrl_01ExampleRuleId00000",

@@ -20,6 +20,8 @@ Questions or requests: [privacy@wafgap.com](mailto:privacy@wafgap.com). Using th
 
 **Scans.** When each poll ran, how many events and analyses it involved, and LLM token counts.
 
+**Daily usage counts.** To enforce the daily analysis limits, we count analyses per day for your account ID and, on the Free plan, for your Cloudflare zone ID. These counts are kept for about two days **even if you delete the project or your account**, so that deleting can't be used to get around the limits. They contain nothing else.
+
 **Your source files are not stored, but analysis results can quote short pieces of your code.** To find your routes, we read your repository's source files from GitHub (at most 300 files / 8 MB per commit) and its `tsconfig.json`/`jsconfig.json` files (to follow import aliases like `@/lib/db`), and parse them without running them; to check dependencies, we read your lockfiles. When no routes are found, we also read up to 10 dependency manifests (such as `package.json` or `requirements.txt`) to name the framework you use. For each analysis we read the route's handler file and up to three local files it imports, at a specific commit. All of this is kept only in memory while the job runs (and briefly reused by the next jobs on the same server for the same commit), and only the handler and its imports are sent to Anthropic. What we keep is the analysis itself (the reasoning, the suggested fix and a short note per code reference), which the LLM writes about your code and which can include short snippets of it; the file paths and line numbers; a fingerprint (hash) to know when the code changed; and per project a summary of the last route check: the commit, how many routes were found per framework, and the names of the frameworks we detected.
 
 ## Where your data goes
@@ -60,7 +62,8 @@ We don't sell your data, share it for advertising, or use it to train models.
 | Blocked requests | 30 days, then deleted automatically |
 | Server logs (AWS) | 14 days. They record API request methods and URLs, job outcomes and counts, and sometimes repository file paths; never tokens, webhook URLs or source code |
 | Projects, findings, scans | Until you delete the project or your account |
-| Database backups | About 14 days, then deleted automatically. They hold everything above except the blocked requests themselves, so data you delete stays in them until they expire |
+| Daily usage counts (account ID, zone ID, number of analyses) | About 2 days, even after you delete the project or account |
+| Database backups | About 14 days, then deleted automatically. They hold everything above except the blocked requests themselves and the daily usage counts, so data you delete stays in them until they expire |
 | Your account | Until you delete it |
 | Billing records at Stripe | Your Stripe customer is deleted with your account; Stripe keeps payment and tax records as the law requires |
 | Code sent to Anthropic | Deleted by Anthropic within 30 days (see above) |
@@ -71,10 +74,10 @@ Only the cookies Clerk needs to keep you signed in. No analytics, no advertising
 
 ## Your choices
 
-- **Delete a project:** project page → Delete project. This removes its token, blocked requests, findings and scans from our database at once; backups expire within about 14 days.
+- **Delete a project:** project page → Delete project. This removes its token, blocked requests, findings and scans from our database at once; daily usage counts expire within about 2 days and backups within about 14.
 - **Turn off notifications:** project settings → GitHub issues and Slack webhook.
 - **Turn off the weekly email:** **Account** → Turn off the weekly email, or the unsubscribe link in any of the emails.
-- **Delete your account:** **Account** → Delete my account. This removes every project and everything under it, your GitHub links, and your sign-in, right away, and cancels a Pro subscription. Database backups that still hold your data expire within about 14 days; we use them only to recover from a failure, and if we ever do, we delete your data again. The WAFGap GitHub App stays installed until you remove it in [GitHub's settings](https://github.com/settings/installations), and issues already opened stay in your repositories.
+- **Delete your account:** **Account** → Delete my account. This removes every project and everything under it, your GitHub links, and your sign-in, right away, and cancels a Pro subscription. Daily usage counts under your old account ID and zone ID expire within about 2 days. Database backups that still hold your data expire within about 14 days; we use them only to recover from a failure, and if we ever do, we delete your data again. The WAFGap GitHub App stays installed until you remove it in [GitHub's settings](https://github.com/settings/installations), and issues already opened stay in your repositories.
 - **See or correct your data:** most of it is visible in the dashboard. For anything else, or to ask what we hold about you, email privacy@wafgap.com.
 - **Your rights:** depending on where you live, you may have the right to access, correct, delete or export your personal data, to object to or restrict how we use it, and to complain to your data protection authority. Email privacy@wafgap.com and we'll respond within 30 days.
 

@@ -81,7 +81,7 @@ export function buildWorkerDeps(env: Record<string, string | undefined>): Worker
     llm: llmDeps(c),
     osv: createOsvClient(),
     maxFindings: c.MAX_FINDINGS_PER_PROJECT,
-    limits: { perProjectPerDay: c.MAX_ANALYSES_PER_PROJECT_PER_DAY, perProjectPerDayPro: c.MAX_ANALYSES_PER_PROJECT_PER_DAY_PRO, globalPerDay: c.MAX_ANALYSES_GLOBAL_PER_DAY },
+    limits: usageLimits(c),
     log: jsonLog,
   };
 }

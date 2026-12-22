@@ -6,7 +6,7 @@ import { z } from 'zod';
  * Grows as features land (Cloudflare, GitHub, LLM, KMS...). Never put secret values in errors.
  */
 /** THREAT_MODEL T2 defaults; the env vars below override them. The API shows them (GET .../usage). */
-export const LIMIT_DEFAULTS = { maxFindings: 100, perProjectPerDay: 20, perProjectPerDayPro: 100, globalPerDay: 500 } as const;
+export const LIMIT_DEFAULTS = { maxFindings: 100, perProjectPerDay: 20, perProjectPerDayPro: 100, globalPerDay: 500, freePerDay: 350 } as const;
 
 /** The limits the worker enforces and the API reports, from one config. */
 export const usageLimits = (c: {
@@ -14,11 +14,13 @@ export const usageLimits = (c: {
   MAX_ANALYSES_PER_PROJECT_PER_DAY: number;
   MAX_ANALYSES_PER_PROJECT_PER_DAY_PRO: number;
   MAX_ANALYSES_GLOBAL_PER_DAY: number;
+  MAX_ANALYSES_FREE_PER_DAY: number;
 }) => ({
   maxFindings: c.MAX_FINDINGS_PER_PROJECT,
   perProjectPerDay: c.MAX_ANALYSES_PER_PROJECT_PER_DAY,
   perProjectPerDayPro: c.MAX_ANALYSES_PER_PROJECT_PER_DAY_PRO,
   globalPerDay: c.MAX_ANALYSES_GLOBAL_PER_DAY,
+  freePerDay: c.MAX_ANALYSES_FREE_PER_DAY,
 });
 
 const ConfigSchema = z.object({
@@ -36,6 +38,8 @@ const ConfigSchema = z.object({
   /** THREAT_MODEL T2 / rule 6: LLM analyses per project per UTC day, and across all projects. */
   MAX_ANALYSES_PER_PROJECT_PER_DAY: z.coerce.number().int().nonnegative().default(LIMIT_DEFAULTS.perProjectPerDay),
   MAX_ANALYSES_GLOBAL_PER_DAY: z.coerce.number().int().nonnegative().default(LIMIT_DEFAULTS.globalPerDay),
+  /** DECISIONS #66: all Free users together, so the rest of the global cap is kept for Pro. */
+  MAX_ANALYSES_FREE_PER_DAY: z.coerce.number().int().nonnegative().default(LIMIT_DEFAULTS.freePerDay),
   /** M9 (DECISIONS #58): the per-project daily cap on the Pro plan. The global cap still applies. */
   MAX_ANALYSES_PER_PROJECT_PER_DAY_PRO: z.coerce.number().int().nonnegative().default(LIMIT_DEFAULTS.perProjectPerDayPro),
   /** Optional model override; the analyzer's default otherwise. */

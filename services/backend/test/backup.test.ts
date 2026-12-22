@@ -41,8 +41,10 @@ test('the session pooler port replaces the transaction one; credentials are deco
 
 test('SECURITY: raw blocked requests are dumped without rows, and a dump that has them is rejected', () => {
   assert.ok(dumpArgs('/f').includes('--exclude-table-data=public.attack_events'));
+  assert.ok(dumpArgs('/f').includes('--exclude-table-data=public.analysis_usage'));
   checkListing(LISTING);
   assert.throws(() => checkListing(`${LISTING}3804; 0 17040 TABLE DATA public attack_events postgres\n`), /attack_events/);
+  assert.throws(() => checkListing(`${LISTING}3804; 0 17040 TABLE DATA public analysis_usage postgres\n`), /analysis_usage/);
 });
 
 test('a dump missing a table that matters is rejected', () => {

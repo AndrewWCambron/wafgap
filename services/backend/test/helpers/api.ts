@@ -51,7 +51,8 @@ export async function seedProject(db: Database, userId: string, over: { slack?: 
       user_id: userId,
       name: 'seed',
       provider: 'cloudflare',
-      cf_zone_id: 'f'.repeat(32),
+      // Its own zone: Free analyses are also limited per zone (DECISIONS #66).
+      cf_zone_id: randomUUID().replaceAll('-', ''),
       credential_ciphertext: Buffer.from('CIPHERTEXT-BYTES-SHOULD-NOT-LEAK'),
       credential_key_id: 'dev:v1',
       github_installation_id: installationId,

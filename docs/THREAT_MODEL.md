@@ -37,6 +37,8 @@ An attacker floods a customer's zone to inflate our LLM spend.
 - LLM calls happen per finding, not per event.
 - Re-analysis happens only when the fingerprint (SHA-256 of the paths and contents) of the files sent changes: the handler and its local imports (DECISIONS #40).
 - Each project has a daily cap (`MAX_ANALYSES_PER_PROJECT_PER_DAY`, default 20; `MAX_ANALYSES_PER_PROJECT_PER_DAY_PRO`, default 100, on the Pro plan), plus a global daily cap (`MAX_ANALYSES_GLOBAL_PER_DAY`, default 500) that holds whatever anyone pays.
+- Deleting doesn't reset anything. The counts live in `analysis_usage`, which has no foreign keys, so they outlive the project and the account (DECISIONS #66). Besides the project and global caps, each user has a daily limit (their plan's projects × the project cap), and on Free each Cloudflare zone does too, whatever the account.
+- All Free users together get at most `MAX_ANALYSES_FREE_PER_DAY` (default 350) of the global cap, so Free abuse can't use up what Pro pays for. Residual: someone with many accounts **and** many zones can still use up the Free share for the day; the bill stays bounded.
 - Projects per user: 1 on Free, 10 on Pro, checked with the user row locked. The plan comes only from Stripe's signed webhooks (T5); projects beyond the allowance after a downgrade are not polled (DECISIONS #58).
 - Each project has a cap on distinct findings. Over the cap, new findings get `verdict = 'unclear'` with reason `cap_reached`.
 
