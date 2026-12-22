@@ -5,7 +5,7 @@ Next.js (App Router) + Clerk + Tailwind, deployed on Vercel (root directory `app
 Rules:
 - **The web app never connects to the database and never holds backend secrets.** All data comes from the backend API, called **only from the Next.js server** through `lib/api.ts` (server components, route handlers, server actions), with the Clerk session token. The browser never calls the API (DECISIONS #36). `API_URL` and `GITHUB_APP_SLUG` are server-only: never `NEXT_PUBLIC_`.
 - `lib/api.ts`, `lib/env.ts` and `lib/auth.ts` start with `import "server-only"`. Keep pure logic (error mapping, URL builders, parsing) in files without it, and test those with `node:test` in `test/`.
-- Every page, route handler and server action that reads or changes data calls `await requireUser()` (`lib/auth.ts`) first. The API checks the token again on every call.
+- Every page, route handler and server action that reads or changes data calls `await requireUser()` (`lib/auth.ts`) first. The API checks the token again on every call. The public `/demo` pages are the exception: they show only the saved data in `lib/demo-findings.json` (written by `gen:demo`, never by hand) and must never call the API.
 - Cache Components is on: anything that reads `auth()`, `headers()` or `searchParams` goes inside `<Suspense>`.
 - Show API errors with `<ErrorNote>`: it shows only the API's own `{ error: { message } }` text (`lib/api-errors.ts`), never raw upstream bodies.
 - CSP: Clerk's strict mode in `proxy.ts` (per-request nonce, `'strict-dynamic'`); static headers in `next.config.ts`. Don't add inline scripts or third-party script hosts without updating both.
