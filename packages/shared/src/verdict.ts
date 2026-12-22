@@ -63,4 +63,4 @@ export const LlmVerdictSchema = z.object({
 export type LlmVerdict = z.infer<typeof LlmVerdictSchema>;
 
 /** Bump this whenever the prompt or schema changes; stored on each finding. */
-export const PROMPT_VERSION = '2026-12-18.1';
+export const PROMPT_VERSION = '2026-12-22.1';

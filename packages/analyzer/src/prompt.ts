@@ -32,6 +32,8 @@ export interface BuildPromptInput {
 export const MAX_SAMPLE_EVENTS = 8;
 export const MAX_FILES = 4;
 export const MAX_FILE_LINES = 400;
+/** All code in one prompt, line numbers included. Bounds what one analysis costs: lines can be any length. */
+export const MAX_CODE_CHARS = 120_000;
 const MAX_FIELD_CHARS = 600;
 
 export const SYSTEM_PROMPT = `You are a senior application security engineer reviewing web application code.
@@ -74,18 +76,36 @@ function neutralize(s: string): string {
   return s.replace(/<(\/?)\s*untrusted_/gi, '<$1 untrusted-');
 }
 
-function numberLines(content: string): { text: string; lineCount: number; blankLines: number[] } {
-  const lines = content.split('\n').slice(0, MAX_FILE_LINES);
-  const width = String(lines.length).length;
+const LINE_CUT = ' …[line cut]';
+
+/**
+ * The file with line numbers, at most MAX_FILE_LINES lines and `budget` characters. A line that
+ * doesn't fit is cut and is the last one shown. `truncated`: some code was left out.
+ */
+function numberLines(content: string, budget: number): { text: string; lineCount: number; blankLines: number[]; truncated: boolean } {
+  const all = content.split('\n');
+  const width = String(Math.min(all.length, MAX_FILE_LINES)).length;
   const blankLines: number[] = [];
-  lines.forEach((l, i) => {
-    if (l.trim() === '') blankLines.push(i + 1);
-  });
-  return {
-    text: lines.map((l, i) => `${String(i + 1).padStart(width, ' ')} | ${l}`).join('\n'),
-    lineCount: lines.length,
-    blankLines,
-  };
+  const out: string[] = [];
+  let room = budget;
+  let lineCut = false;
+  for (const l of all.slice(0, MAX_FILE_LINES)) {
+    const prefix = `${String(out.length + 1).padStart(width, ' ')} | `;
+    const size = prefix.length + l.length + 1;
+    if (size > room) {
+      const fits = room - prefix.length - LINE_CUT.length - 1;
+      if (fits > 0) {
+        out.push(prefix + l.slice(0, fits) + LINE_CUT);
+        lineCut = true;
+      }
+      break;
+    }
+    out.push(prefix + l);
+    room -= size;
+    if (l.trim() === '') blankLines.push(out.length);
+  }
+  const truncated = lineCut || all.slice(out.length).some((l) => l.trim() !== '');
+  return { text: out.join('\n'), lineCount: out.length, blankLines, truncated };
 }
 
 /** A file as sent to the model: the bounds evidence is checked against. */
@@ -94,6 +114,8 @@ export interface ProvidedFile {
   lineCount: number;
   /** 1-based numbers of whitespace-only lines; evidence citing only these is rejected. */
   blankLines?: number[];
+  /** Some of the file's code didn't fit and the model was told so. */
+  truncated?: boolean;
 }
 
 export interface BuiltPrompt {
@@ -120,10 +142,12 @@ export function buildAnalysisPrompt(input: BuildPromptInput): BuiltPrompt {
   }));
 
   const providedFiles: BuiltPrompt['providedFiles'] = [];
+  let room = MAX_CODE_CHARS; // the handler comes first, so helpers are cut before it
   const fileBlocks = input.files.slice(0, MAX_FILES).map((f) => {
-    const { text, lineCount, blankLines } = numberLines(neutralize(f.content));
-    providedFiles.push({ path: f.path, lineCount, blankLines });
-    return `--- file: ${f.path} (${lineCount} lines shown) ---\n${text}`;
+    const { text, lineCount, blankLines, truncated } = numberLines(neutralize(f.content), room);
+    room -= text.length;
+    providedFiles.push({ path: f.path, lineCount, blankLines, ...(truncated ? { truncated } : {}) });
+    return `--- file: ${f.path} (${lineCount} lines shown${truncated ? '; the rest of this file was cut and is NOT shown' : ''}) ---\n${text}`;
   });
 
   const user = `ROUTE UNDER REVIEW

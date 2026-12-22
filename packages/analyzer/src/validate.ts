@@ -4,9 +4,12 @@ import type { BuiltPrompt, ProvidedFile } from './prompt.js';
 
 export interface ValidationResult {
   verdict: LlmVerdict;
-  /** Set when we overrode the model's verdict. Stored in findings.analysis_note. */
+  /** Set when we overrode the model's verdict, or CODE_TRUNCATED. Stored in findings.analysis_note. */
   note: string | null;
 }
+
+/** The verdict stands, but the model didn't see all of the code (MAX_FILE_LINES, MAX_CODE_CHARS). */
+export const CODE_TRUNCATED = 'code_truncated';
 
 const FALLBACK: LlmVerdict = {
   verdict: 'unclear',
@@ -106,8 +109,11 @@ export function acceptAnalysis(
   heuristicInjection: boolean,
 ): ValidationResult {
   switch (analysis.kind) {
-    case 'verdict':
-      return validateVerdict(analysis.raw, prompt.providedFiles, heuristicInjection);
+    case 'verdict': {
+      const result = validateVerdict(analysis.raw, prompt.providedFiles, heuristicInjection);
+      const cut = prompt.providedFiles.some((f) => f.truncated);
+      return cut && result.note === null ? { ...result, note: CODE_TRUNCATED } : result;
+    }
     case 'refusal':
       return {
         verdict: {

@@ -58,6 +58,9 @@ const NOTES: Record<string, Badge & { reason: string }> = {
   },
 };
 
+/** Matches CODE_TRUNCATED in @wafgap/analyzer: a real verdict, but the model didn't see all of the code. */
+export const CODE_TRUNCATED = "code_truncated";
+
 interface AnalysisState {
   verdict: VerdictValue | null;
   analysisNote: string | null;
